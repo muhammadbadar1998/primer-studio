@@ -39,3 +39,11 @@
   - F3 HUD records FPS/TPS, update/step/draw ms, agents/events, snapshots/telemetry rows.
 - Remaining render risks: vector fill cost for blobs at 300+ agents, chart polygon fills per
   frame, and text draw count. Measure on a GPU host before optimizing further.
+
+## 2026-12-07 queued rendering & runtime audit
+
+- [CANDIDATE] User queued a Rendering & Runtime Audit for the next plan session; full text and
+  checkboxes live in `PLAN.md` (min-max bucket downsampling, offscreen chart caching while
+  paused, per-frame allocation audit, draw-call batching via `ebitenginedebug`,
+  `RecyclableSubImage`/`Recycle`, worst-case Sandbox `make bench`, 50k-tick memory growth,
+  hardware-GPU F3 check, WASM browser parity).

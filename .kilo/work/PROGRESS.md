@@ -147,4 +147,12 @@ BYOK and tool calls are clean again.
 - Pushed `main` to `origin`, set `main` as the remote default branch, and confirmed the working
   tree is clean. Work is complete for the night.
 
+### Next-session handoff — 2026-12-07 03:41 UTC
+
+- User queued the Rendering & Runtime Audit TODO (charts/telemetry rendering, GPU draw-call
+  batching, simulation/scrubbing scale, desktop GPU + WASM runtime checks) for tomorrow.
+- Scope captured verbatim in `PLAN.md`; pointer in `OPTIMIZATIONS.md`. No code changes tonight.
+- Next action: promote the audit to an approved T2 plan (deliverables, target files, ledger,
+  UAT), then implement. Graphical items stay blocked until display authorization.
+
 

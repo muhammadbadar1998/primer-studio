@@ -67,3 +67,53 @@ Condensed phase order (each phase ends green):
 
 - Every module phase is complete only when math tests, presets, renderer visuals, inspector
   fields, chart tab, formula lines, and parameters exist.
+
+## Primer Studio — Rendering & Runtime Audit TODO (queued 2026-12-07 for the next plan session)
+
+Queued by the user on 2026-12-07; we go into detail tomorrow. Before implementation it needs the
+standard T2 plan treatment: deliverables with "done when" criteria, target files, verification
+ledger, UAT commands/states, tier, and out-of-scope list.
+
+### 1. Chart & Telemetry Rendering (`internal/render`)
+- [ ] **Verify min-max bucket downsampling:** Check the downsampling logic benchmarked by
+  `BenchmarkAnalyticsDataPrep` to ensure it keeps both the **min and max value per horizontal
+  pixel bucket** (`2 * chartWidth` points) rather than naive Nth-point stride sampling, so sharp
+  population spikes or market crashes never disappear on long runs.
+- [ ] **Add offscreen chart caching when idle/paused:** Render static chart backgrounds and
+  unchanged series onto an offscreen `*ebiten.Image` and only redraw when telemetry row count,
+  visible series toggles, or panel dimensions change—dropping chart CPU/GPU cost to zero while
+  paused (`Space`).
+- [ ] **Eliminate per-frame allocations in `Draw()`:** Audit `internal/render` and `internal/ui`
+  to confirm `ebiten.DrawImageOptions`, `text.DrawOptions`, and vertex/index buffers are
+  pre-allocated and reused rather than allocated inside `Draw()`.
+
+### 2. GPU Draw-Call Batching (`internal/render`, `internal/ui`)
+- [ ] **Inspect GPU draw call count with `ebitenginedebug`:** Run
+  `go run -tags=ebitenginedebug ./cmd/primer-studio` and check stdout to verify isometric tiles,
+  agents, and UI elements group into minimal batched `draw-triangles` commands (matching blend
+  modes, filters, and texture atlas sources) rather than breaking batches every entity.
+- [ ] **Recycle dynamic sub-images:** If any tiles, icons, or UI panels slice sub-images per
+  frame, switch to Ebitengine 2.10's `(*ebiten.Image).RecyclableSubImage` + `Recycle()` to
+  eliminate sub-image allocations.
+- [ ] **Verify no mid-frame render-source mutation:** Ensure no offscreen `*ebiten.Image` has its
+  pixels modified after being used as a draw source in the same frame, which forces expensive
+  Ebitengine restore-history tracking.
+
+### 3. Simulation & Scrubbing Scale (`internal/engine`, `internal/modules`)
+- [ ] **Stress-test worst-case Sandbox presets:** Run `make bench` with maximum agent counts and
+  all Sandbox layers active (traits + social + predation + SIR) to verify `BenchmarkStepDay`
+  stays comfortably within the 16.67 ms (60 FPS) frame budget at high speed multipliers.
+- [ ] **Check long-run memory growth:** Verify how telemetry rows and timeline snapshots scale
+  past 50,000+ ticks (e.g., ring buffer, tiered snapshot thinning, or bounded history) so memory
+  remains flat during extended runs.
+
+### 4. Runtime & WASM Verification (`cmd/primer-studio`, `web/`)
+- [ ] **Confirm hardware GPU acceleration on desktop:** Launch `make run` (not `make run-soft`),
+  open the `F3` overlay, and verify the host uses hardware OpenGL/Vulkan at 60+ FPS rather than
+  falling back to CPU `llvmpipe`.
+- [ ] **Verify WASM parity in browser:** Run `make wasm && make serve`, load
+  `http://127.0.0.1:8080`, and confirm WebGL frame pacing, `F3` timings, and chart scrubbing hold
+  60 FPS with no console errors.
+
+Constraint: section 4 touches the user's display/browser and stays blocked until the user
+explicitly authorizes a graphical run.
