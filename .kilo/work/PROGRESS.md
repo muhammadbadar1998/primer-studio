@@ -125,4 +125,18 @@ BYOK and tool calls are clean again.
   `chore/vscode-launch` is 2 commits ahead of `main` (docs + VS Code launch/tasks).
 - Un-run: interactive graphical UAT on the user's display (not authorized; requires explicit ask).
 
+### Integrity audit after parser-crash incident — 2026-12-07 02:12 UTC
+
+- `git fsck --full --strict` -> exit 0; no dangling objects, no stashes, no unreachable commits.
+- Worktree clean; all 4 commits reachable. Snapshot `9b7d507` holds 104 files / 17,821 lines.
+- `git diff --stat 9b7d507..HEAD` -> only `.kilo/work/{ISSUES,PROGRESS}.md` and
+  `.vscode/{launch,tasks}.json`; zero source-file deletions or rewrites.
+- Feature surfaces confirmed in code: inspector (`internal/ui/inspector.go`), sidebar scrollbar
+  (`internal/ui/toolkit.go:417`, `internal/ui/sidebar.go:73`), chart axes
+  (`internal/render/charts.go` + tests), embedded fonts (6 files), EGL entry
+  (`cmd/primer-studio/egl_linux.go`).
+- Plan source-of-record intact at `~/.local/share/kilo/plans/1796592448600-primer-studio-plan.md`.
+- Remote `origin` exists but has **no `main` branch**; only `chore/vscode-launch` (same SHA as
+  local). Draft PR creation is blocked until `main` is published to origin.
+
 
