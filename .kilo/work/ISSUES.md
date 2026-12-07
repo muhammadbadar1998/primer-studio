@@ -76,3 +76,10 @@
   snapshot committed as `9b7d507` (`chore(repo): initial Primer Studio snapshot`).
   `.kilo/work/antislop.md` is tracked (`git ls-files` confirms); worktree clean. No remote is
   configured, so nothing has been pushed.
+- [2026-12-07] [DONE] Supersedes the "Git history is not initialized" open item and the "no
+  remote" note above: remote `origin` is now configured
+  (`https://github.com/muhammadbadar1998/primer-studio.git`). Branch/commit/Draft PR flow is
+  active; verification round passed green (see `PROGRESS.md`).
+- [2026-12-07] [OPEN] DeepSeek-V4.1 DSML parser bug (ai-dynamo/dynamo #19076) corrupts tool calls
+  when a string value contains literal DSML markup. Workaround: BYOK routing (works) and the
+  model-side escaping rule saved to project memory. Upstream parser fix still pending.

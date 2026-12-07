@@ -108,4 +108,21 @@ Next: rebuild, verify, re-run UAT if a usable X display/window can be captured.
   (`chore(repo): initial Primer Studio snapshot`); antislop and all project files are tracked.
   No remote configured; nothing pushed.
 
+### Verification round — 2026-12-07 02:10 UTC
+
+Resumed after the DeepSeek DSML parser crash (ai-dynamo/dynamo #19076); switched back to DeepSeek
+BYOK and tool calls are clean again.
+
+- `gofmt -l cmd internal` -> empty.
+- `go vet ./...` -> exit 0.
+- `go test ./...` -> all packages pass (chartmath, engine, modules, presets, render, storage, ui).
+- `GOMAXPROCS=4 go test -race ./...` -> all packages pass; render 1.031s, ui 1.077s.
+- `bash scripts/verify.sh` -> `verify: ok`.
+- `bash scripts/verify-wasm.sh` -> `wasm artifacts: ok` (served at 127.0.0.1:8099).
+- `make build` -> `CGO_ENABLED=0 go build -trimpath -o bin/primer-studio ./cmd/primer-studio` exit 0.
+- Purity: `go list -deps ./internal/engine ./internal/modules` -> no Ebitengine imports.
+- Git: remote `origin` now configured (`github.com/muhammadbadar1998/primer-studio`); branch
+  `chore/vscode-launch` is 2 commits ahead of `main` (docs + VS Code launch/tasks).
+- Un-run: interactive graphical UAT on the user's display (not authorized; requires explicit ask).
+
 
