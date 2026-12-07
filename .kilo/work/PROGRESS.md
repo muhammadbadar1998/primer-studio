@@ -139,4 +139,12 @@ BYOK and tool calls are clean again.
 - Remote `origin` exists but has **no `main` branch**; only `chore/vscode-launch` (same SHA as
   local). Draft PR creation is blocked until `main` is published to origin.
 
+### Publishing — 2026-12-07 02:13 UTC
+
+- [DONE] User authorized publishing to `main`. Fast-forwarded `main` to `196ccd7`, so `main`
+  now contains every commit: snapshot, workflow docs, VS Code launch/tasks, verification and
+  integrity-audit records.
+- Pushed `main` to `origin`, set `main` as the remote default branch, and confirmed the working
+  tree is clean. Work is complete for the night.
+
 
