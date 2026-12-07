@@ -1,0 +1,174 @@
+package render
+
+import (
+	"image/color"
+	"math"
+
+	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/vector"
+	"github.com/muhammadbadar1998/primer-studio/internal/engine"
+)
+
+// DrawOverlays renders module-supplied static geometry in world coordinates.
+func DrawOverlays(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, overlays []engine.Overlay) {
+	for _, o := range overlays {
+		clr := th.Role(o.Color)
+		switch o.Kind {
+		case engine.OverlayCircle:
+			sx, sy := cam.WorldToScreen(o.X, o.Y)
+			r := float32(o.Radius * cam.Zoom)
+			if r < 1 {
+				r = 1
+			}
+			vector.FillCircle(dst, float32(sx), float32(sy), r, WithAlpha(clr, 0x24), true)
+			vector.StrokeCircle(dst, float32(sx), float32(sy), r, 1.5, WithAlpha(clr, 0x90), true)
+			if o.Label != "" {
+				txt.DrawCentered(dst, o.Label, sx, sy-float64(r)-16, 11, clr, true, false)
+			}
+		case engine.OverlayLine:
+			sx0, sy0 := cam.WorldToScreen(o.X, o.Y)
+			sx1, sy1 := cam.WorldToScreen(o.X2, o.Y2)
+			vector.StrokeLine(dst, float32(sx0), float32(sy0), float32(sx1), float32(sy1), 2, WithAlpha(clr, 0xC0), true)
+		case engine.OverlayRect:
+			drawWorldRect(dst, th, cam, o, WithAlpha(clr, 0x1C), WithAlpha(clr, 0xB0), 1.5)
+			if o.Label != "" {
+				sx, sy := cam.WorldToScreen(o.X, o.Y)
+				txt.Draw(dst, o.Label, sx+4, sy+4, 11, clr, true, false)
+			}
+		case engine.OverlayLabel:
+			sx, sy := cam.WorldToScreen(o.X, o.Y)
+			txt.DrawCentered(dst, o.Label, sx, sy, 11, clr, true, false)
+		case engine.OverlayTree:
+			sx, sy := cam.WorldToScreen(o.X, o.Y)
+			cx, cy := float32(sx), float32(sy)
+			scale := float32(cam.Zoom)
+			vector.StrokeLine(dst, cx, cy, cx, cy-10*scale, 2*scale, shade(clr, 0.55), true)
+			vector.FillCircle(dst, cx, cy-13*scale, 5.5*scale, WithAlpha(clr, 0xE8), true)
+			vector.FillCircle(dst, cx-3*scale, cy-11*scale, 3.4*scale, WithAlpha(shade(clr, 1.18), 0xC8), true)
+			vector.FillCircle(dst, cx+3*scale, cy-12*scale, 3.8*scale, WithAlpha(clr, 0xC8), true)
+		case engine.OverlayPlaza:
+			sx, sy := cam.WorldToScreen(o.X, o.Y)
+			r := float32(o.Radius * cam.Zoom)
+			vector.FillCircle(dst, float32(sx), float32(sy), r, WithAlpha(clr, 0x30), true)
+			StrokeRoundRect(dst, float32(sx)-r, float32(sy)-r*0.42, r*2, r*0.84, r*0.2, 1.5, WithAlpha(clr, 0x88))
+		case engine.OverlayBridge:
+			sx0, sy0 := cam.WorldToScreen(o.X, o.Y)
+			sx1, sy1 := cam.WorldToScreen(o.X2, o.Y2)
+			vector.StrokeLine(dst, float32(sx0), float32(sy0), float32(sx1), float32(sy1), 8, WithAlpha(clr, 0x70), true)
+			vector.StrokeLine(dst, float32(sx0), float32(sy0), float32(sx1), float32(sy1), 2, WithAlpha(clr, 0xC0), true)
+		case engine.OverlayQuarantine:
+			drawWorldRect(dst, th, cam, o, WithAlpha(clr, 0x18), WithAlpha(clr, 0xC0), 2)
+			if o.Label != "" {
+				sx, sy := cam.WorldToScreen(o.X, o.Y)
+				txt.Draw(dst, o.Label, sx+6, sy+6, 11, clr, true, false)
+			}
+		}
+	}
+}
+
+func drawWorldRect(dst *ebiten.Image, th *Theme, cam Camera, o engine.Overlay, fill, stroke color.RGBA, width float32) {
+	x0, y0 := cam.WorldToScreen(o.X, o.Y)
+	x1, y1 := cam.WorldToScreen(o.X2, o.Y)
+	x2, y2 := cam.WorldToScreen(o.X2, o.Y2)
+	x3, y3 := cam.WorldToScreen(o.X, o.Y2)
+	var p vector.Path
+	p.MoveTo(float32(x0), float32(y0))
+	p.LineTo(float32(x1), float32(y1))
+	p.LineTo(float32(x2), float32(y2))
+	p.LineTo(float32(x3), float32(y3))
+	p.Close()
+	vector.FillPath(dst, &p, nil, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(fill)})
+	vector.StrokePath(dst, &p, &vector.StrokeOptions{Width: width, LineJoin: vector.LineJoinRound}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(stroke)})
+	_ = th
+}
+
+// BadgeRise is the vertical speed of a floating event badge in pixels per tick.
+const BadgeRise = 0.45
+
+func eventColor(th *Theme, kind engine.EventKind) color.RGBA {
+	switch kind {
+	case engine.EventFood:
+		return th.Role(engine.RoleTertiary)
+	case engine.EventReproduced:
+		return th.Role(engine.RolePrimary)
+	case engine.EventFled:
+		return th.Role(engine.RoleSky)
+	case engine.EventWarned:
+		return th.Role(engine.RoleYellow)
+	case engine.EventTrade:
+		return th.Role(engine.RoleSecondary)
+	case engine.EventMutated:
+		return th.Role(engine.RolePurple)
+	case engine.EventInfected:
+		return th.Role(engine.RoleAlert)
+	case engine.EventRecovered:
+		return th.Role(engine.RoleTertiary)
+	case engine.EventDied:
+		return th.Role(engine.RoleNeutral)
+	case engine.EventContest:
+		return th.Role(engine.RoleAlert)
+	case engine.EventCall:
+		return th.Role(engine.RoleYellow)
+	default:
+		return th.Text
+	}
+}
+
+// EventLabel formats a transient event for a floating badge.
+func EventLabel(e engine.Event) string {
+	switch e.Kind {
+	case engine.EventFood:
+		return "+1 Food"
+	case engine.EventReproduced:
+		return "Reproduced"
+	case engine.EventFled:
+		return "Fled"
+	case engine.EventWarned:
+		return "Warned!"
+	case engine.EventTrade:
+		return "Trade $" + formatCompact(e.Value)
+	case engine.EventMutated:
+		return "Mutated"
+	case engine.EventInfected:
+		return "Infected"
+	case engine.EventRecovered:
+		return "Recovered"
+	case engine.EventDied:
+		return "Died"
+	case engine.EventContest:
+		return "Contest"
+	case engine.EventCall:
+		return "Called"
+	default:
+		return ""
+	}
+}
+
+func formatCompact(v float64) string {
+	if v == math.Trunc(v) {
+		return itoa(int64(v))
+	}
+	return floatString(v, 1)
+}
+
+func itoa(v int64) string {
+	if v == 0 {
+		return "0"
+	}
+	neg := v < 0
+	if neg {
+		v = -v
+	}
+	var buf [20]byte
+	i := len(buf)
+	for v > 0 {
+		i--
+		buf[i] = byte('0' + v%10)
+		v /= 10
+	}
+	if neg {
+		i--
+		buf[i] = '-'
+	}
+	return string(buf[i:])
+}

@@ -1,0 +1,27 @@
+# Build output
+bin/
+*.exe
+*.test
+*.out
+coverage.out
+
+# Generated WASM artifacts (index.html is committed)
+web/primer-studio.wasm
+web/wasm_exec.js
+
+# Local exports and persisted configs
+exports/
+primer-studio-data/
+
+# Kilo plugin dependencies (package.json/lock are tracked)
+.kilo/node_modules/
+.kilo/agent-manager.json
+
+# Editor / OS noise
+.DS_Store
+*.swp
+*.swo
+.idea/
+
+# Local scratch
+/tmp/

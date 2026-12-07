@@ -1,0 +1,583 @@
+package ui
+
+import (
+	"fmt"
+	"image"
+	"os"
+	"strconv"
+	"time"
+
+	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/muhammadbadar1998/primer-studio/internal/assets"
+	"github.com/muhammadbadar1998/primer-studio/internal/engine"
+	"github.com/muhammadbadar1998/primer-studio/internal/modules"
+	"github.com/muhammadbadar1998/primer-studio/internal/presets"
+	"github.com/muhammadbadar1998/primer-studio/internal/render"
+	"github.com/muhammadbadar1998/primer-studio/internal/storage"
+)
+
+type side struct {
+	eng        *engine.Engine
+	cam        render.Camera
+	specs      []engine.ParamSpec
+	selectedID int
+	follow     bool
+	scrubbed   int
+	hoverID    int
+	label      string
+	fitPending bool
+	lastBoard  image.Rectangle
+
+	telCache []engine.Telemetry
+	telKey   telemetryCacheKey
+	telValid bool
+}
+
+type telemetryCacheKey struct {
+	before  int
+	length  int
+	lastDay int
+}
+
+type toast struct {
+	text  string
+	err   bool
+	until time.Time
+}
+
+type modalKind int
+
+const (
+	modalNone modalKind = iota
+	modalBranch
+	modalImportError
+)
+
+// App is the Primer Studio immediate-mode application shell.
+type App struct {
+	fonts   *assets.Fonts
+	txt     *render.Text
+	th      *render.Theme
+	tk      *toolkit
+	board   render.Board
+	arena   render.Arena
+	food    render.FoodRenderer
+	effects render.Effects
+
+	provider    storage.Provider
+	providerErr string
+
+	sides           [2]*side
+	active          int
+	split           bool
+	playing         bool
+	speed           float64
+	turbo           *engine.Turbo
+	turboTargetDays int
+
+	sidebarCollapsed  bool
+	sidebarTab        int
+	analyticsOpen     bool
+	analyticsExpanded bool
+	analyticsTab      string
+	inspectorOpen     bool
+	debugHUD          bool
+	showSense         bool
+
+	scatterX string
+	scatterY string
+
+	modal     modalKind
+	branchDay int
+	modalMsg  string
+
+	configName string
+	configs    []storage.Entry
+	configErr  string
+	seedText   string
+
+	toasts []toast
+
+	updateMs        float64
+	drawMs          float64
+	stepMs          float64
+	drawStageMs     float64
+	drawSidebarMs   float64
+	drawTimelineMs  float64
+	drawAnalyticsMs float64
+	drawTopMs       float64
+
+	sysCPU          float64
+	sysRSSMB        float64
+	sysHeapMB       float64
+	sysLoad         float64
+	sysMemPct       float64
+	sysGoroutines   int
+	sysLastCPUTicks uint64
+	sysLastSample   time.Time
+	fpsShown        float64
+
+	in         Input
+	pending    Input
+	frame      int
+	lastLayout layout
+
+	dragActive bool
+	dragSide   int
+	dragLastX  float64
+	dragLastY  float64
+	dragMoved  bool
+	clickSide  int
+	clickX     float64
+	clickY     float64
+	clickReady bool
+}
+
+// NewApp builds the default natural-selection workspace.
+func NewApp() *App {
+	fonts, err := assets.Load()
+	if err != nil {
+		panic("primer-studio: embedded fonts failed to load: " + err.Error())
+	}
+	a := &App{
+		fonts:             fonts,
+		txt:               render.NewText(fonts),
+		th:                render.DarkTheme(),
+		speed:             0.5,
+		turboTargetDays:   100,
+		playing:           true,
+		fpsShown:          60,
+		analyticsOpen:     false,
+		analyticsTab:      "Population",
+		scatterX:          "speed",
+		scatterY:          "size",
+		configName:        "natural-run",
+		showSense:         true,
+		clickSide:         -1,
+		dragSide:          -1,
+		branchDay:         -1,
+		modal:             modalNone,
+		providerErr:       "",
+		sidebarCollapsed:  false,
+		analyticsExpanded: false,
+	}
+	a.tk = newToolkit(a.txt)
+	if p, err := storage.NewProvider(); err != nil {
+		a.providerErr = err.Error()
+	} else {
+		a.provider = p
+	}
+	eng, err := engine.NewEngine(engine.Config{Seed: 42, TicksPerDay: 300, ModuleID: engine.ModuleNatural}, mustModule(engine.ModuleNatural))
+	if err != nil {
+		panic("primer-studio: engine init failed: " + err.Error())
+	}
+	a.sides[0] = a.makeSide(eng, "A")
+	a.seedText = strconv.FormatInt(eng.Config().Seed, 10)
+	a.refreshConfigs()
+	if id := os.Getenv("PRIMER_PRESET"); id != "" {
+		for _, p := range presets.All() {
+			if p.ID == id {
+				a.loadPreset(p)
+				break
+			}
+		}
+	}
+	if v := os.Getenv("PRIMER_WARM_DAYS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			for i := 0; i < n; i++ {
+				for s := 0; s < a.sideCount(); s++ {
+					a.sides[s].eng.StepDay()
+				}
+			}
+		}
+	}
+	if os.Getenv("PRIMER_ANALYTICS") != "" {
+		a.analyticsOpen = true
+	}
+	if tab := os.Getenv("PRIMER_TAB"); tab != "" {
+		a.analyticsTab = tab
+	}
+	if os.Getenv("PRIMER_INSPECT") != "" {
+		s := a.sides[0]
+		s.eng.View(func(w *engine.World, _ engine.Module) {
+			for j := range w.Agents {
+				if w.Agents[j].Alive {
+					s.selectedID = w.Agents[j].ID
+					a.inspectorOpen = true
+					return
+				}
+			}
+		})
+	}
+	return a
+}
+
+func (a *App) makeSide(eng *engine.Engine, label string) *side {
+	var specs []engine.ParamSpec
+	eng.View(func(_ *engine.World, m engine.Module) {
+		specs = m.ParamSpecs()
+	})
+	return &side{
+		eng:        eng,
+		cam:        render.NewCamera(),
+		specs:      specs,
+		label:      label,
+		scrubbed:   -1,
+		selectedID: 0,
+		fitPending: true,
+	}
+}
+
+func (a *App) sideCount() int {
+	if a.split {
+		return 2
+	}
+	return 1
+}
+
+func (a *App) activeSide() *side { return a.sides[a.active] }
+
+func (a *App) viewWorld(s *side, fn func(*engine.World, engine.Module, *engine.History)) {
+	if s == nil {
+		return
+	}
+	if s.scrubbed < 0 {
+		s.eng.ViewAll(fn)
+		return
+	}
+	s.eng.ViewHistory(func(h *engine.History) {
+		if snap, ok := h.SnapshotAt(s.scrubbed); ok && snap.World != nil && snap.Module != nil {
+			fn(snap.World, snap.Module, h)
+		}
+	})
+}
+
+func (a *App) telemetryCopy(s *side, beforeDay int) []engine.Telemetry {
+	if s == nil {
+		return nil
+	}
+	var out []engine.Telemetry
+	s.eng.ViewHistory(func(h *engine.History) {
+		key := telemetryCacheKey{before: beforeDay, length: len(h.Telemetry), lastDay: -1}
+		if n := len(h.Telemetry); n > 0 {
+			key.lastDay = h.Telemetry[n-1].Day
+		}
+		if s.telValid && s.telKey == key {
+			out = s.telCache
+			return
+		}
+		if beforeDay < 0 {
+			out = append([]engine.Telemetry(nil), h.Telemetry...)
+		} else {
+			for _, t := range h.Telemetry {
+				if t.Day < beforeDay {
+					out = append(out, t)
+				}
+			}
+		}
+		s.telCache = out
+		s.telKey = key
+		s.telValid = true
+	})
+	return out
+}
+
+func (a *App) liveTelemetry(s *side) (engine.Telemetry, bool) {
+	var tel engine.Telemetry
+	ok := false
+	a.viewWorld(s, func(w *engine.World, m engine.Module, _ *engine.History) {
+		tel = m.Telemetry(w)
+		ok = true
+	})
+	return tel, ok
+}
+
+// Layout maps the window into a logical canvas with a usable minimum size.
+func (a *App) Layout(outsideWidth, outsideHeight int) (int, int) {
+	w := outsideWidth
+	h := outsideHeight
+	if w <= 0 {
+		w = 1600
+	}
+	if h <= 0 {
+		h = 960
+	}
+	if w < 1100 {
+		w = 1100
+	}
+	if h < 700 {
+		h = 700
+	}
+	return w, h
+}
+
+// Update advances simulation, handles global shortcuts, and refreshes state.
+func (a *App) Update() error {
+	started := time.Now()
+	a.frame++
+	fresh := readInput()
+	mergeInput(&a.pending, fresh)
+
+	if a.turbo != nil && !a.turbo.Running() {
+		a.turbo = nil
+		a.toast("Turbo finished", false)
+	}
+	if a.turbo == nil && a.playing && a.modal == modalNone {
+		stepStart := time.Now()
+		dt := 1.0 / float64(ebiten.TPS())
+		if dt <= 0 {
+			dt = 1.0 / 60.0
+		}
+		for i := 0; i < a.sideCount(); i++ {
+			if a.sides[i].scrubbed < 0 {
+				a.sides[i].eng.Advance(dt*a.speed, 1)
+			}
+		}
+		a.stepMs = ema(a.stepMs, elapsedMs(stepStart))
+	}
+
+	if a.tk.focusID() == "" {
+		a.handleShortcuts(fresh)
+	}
+	a.updateFollow()
+	if a.tk.focusID() != "seed" {
+		a.seedText = strconv.FormatInt(a.activeSide().eng.Config().Seed, 10)
+	}
+	now := time.Now()
+	if now.Sub(a.sysLastSample) >= time.Second {
+		a.sampleSystem(now)
+		a.fpsShown = ebiten.ActualFPS()
+	}
+	kept := a.toasts[:0]
+	for _, t := range a.toasts {
+		if now.Before(t.until) {
+			kept = append(kept, t)
+		}
+	}
+	a.toasts = kept
+	a.updateMs = ema(a.updateMs, elapsedMs(started))
+	return nil
+}
+
+func (a *App) handleShortcuts(in Input) {
+	just := in.Just
+	switch {
+	case just(ebiten.KeySpace):
+		if a.modal == modalNone {
+			a.playing = !a.playing
+			if a.turbo != nil && !a.playing {
+				a.cancelTurbo()
+			}
+		}
+	case just(ebiten.KeyPeriod):
+		a.stepTick()
+	case just(ebiten.KeyD):
+		a.stepDay()
+	case just(ebiten.KeyR):
+		a.resetActive()
+	case just(ebiten.KeyF):
+		a.fitActive()
+	case just(ebiten.KeyC):
+		a.analyticsOpen = !a.analyticsOpen
+	case just(ebiten.KeyI):
+		a.inspectorOpen = !a.inspectorOpen
+	case just(ebiten.KeyF3):
+		a.debugHUD = !a.debugHUD
+	case just(ebiten.KeyEscape):
+		if a.modal != modalNone {
+			a.modal = modalNone
+			return
+		}
+		if a.tk.menuID != "" {
+			a.tk.menuID = ""
+		}
+	}
+}
+
+func (a *App) updateFollow() {
+	for i := 0; i < a.sideCount(); i++ {
+		s := a.sides[i]
+		if !s.follow || s.selectedID == 0 || s.scrubbed >= 0 {
+			continue
+		}
+		var px, py float64
+		found := false
+		s.eng.View(func(w *engine.World, _ engine.Module) {
+			if idx, ok := w.Find(s.selectedID); ok && w.Agents[idx].Alive {
+				px, py = w.Agents[idx].X, w.Agents[idx].Y
+				found = true
+			}
+		})
+		if !found {
+			continue
+		}
+		board := a.boardRect(i)
+		cx := float64(board.Min.X + board.Dx()/2)
+		cy := float64(board.Min.Y + board.Dy()/2)
+		targetX := cx - (px-py)*0.8660254037844386*s.cam.Zoom
+		targetY := cy - (px+py)*0.5*s.cam.Zoom
+		s.cam.OriginX += (targetX - s.cam.OriginX) * 0.18
+		s.cam.OriginY += (targetY - s.cam.OriginY) * 0.18
+	}
+}
+
+func (a *App) boardRect(index int) image.Rectangle {
+	lay := a.lastLayout
+	if index < 0 || index >= lay.StageCount {
+		return lay.Stage
+	}
+	r := lay.Stages[index]
+	return image.Rect(r.Min.X+4, r.Min.Y+22, r.Max.X-4, r.Max.Y-4)
+}
+
+// Draw renders the whole studio.
+func (a *App) Draw(screen *ebiten.Image) {
+	started := time.Now()
+	defer func() { a.drawMs = ema(a.drawMs, elapsedMs(started)) }()
+	a.lastLayout = computeLayout(screen.Bounds().Dx(), screen.Bounds().Dy(), a.sidebarCollapsed, a.analyticsOpen, a.analyticsExpanded, a.inspectorOpen, a.split)
+	a.in = a.pending
+	screen.Fill(a.th.Background)
+	a.tk.begin(a.th, a.in, a.frame, float64(a.lastLayout.W), float64(a.lastLayout.H))
+	if a.modal != modalNone {
+		real := a.tk.in
+		a.tk.in = Input{MX: real.MX, MY: real.MY}
+		a.timeDraw(&a.drawStageMs, func() { a.drawStages(screen) })
+		a.timeDraw(&a.drawSidebarMs, func() { a.drawSidebar(screen) })
+		a.timeDraw(&a.drawTimelineMs, func() { a.drawTimeline(screen) })
+		a.timeDraw(&a.drawAnalyticsMs, func() { a.drawAnalytics(screen) })
+		a.drawInspector(screen)
+		a.timeDraw(&a.drawTopMs, func() { a.drawTopBar(screen) })
+		a.tk.in = real
+		a.tk.drawPendingMenus(screen)
+		a.drawModals(screen)
+	} else {
+		a.timeDraw(&a.drawStageMs, func() { a.drawStages(screen) })
+		a.timeDraw(&a.drawSidebarMs, func() { a.drawSidebar(screen) })
+		a.timeDraw(&a.drawTimelineMs, func() { a.drawTimeline(screen) })
+		a.timeDraw(&a.drawAnalyticsMs, func() { a.drawAnalytics(screen) })
+		a.drawInspector(screen)
+		a.timeDraw(&a.drawTopMs, func() { a.drawTopBar(screen) })
+		a.tk.drawPendingMenus(screen)
+	}
+	a.drawToasts(screen)
+	a.tk.drawTooltip(screen)
+	a.pending.clearEvents()
+	a.tk.in = a.pending
+}
+
+func (a *App) toast(text string, isErr bool) {
+	a.toasts = append(a.toasts, toast{text: text, err: isErr, until: time.Now().Add(4 * time.Second)})
+	if len(a.toasts) > 4 {
+		a.toasts = a.toasts[len(a.toasts)-4:]
+	}
+}
+
+func (a *App) stepTick() {
+	if a.turbo != nil {
+		a.toast("Cancel turbo before stepping", true)
+		return
+	}
+	s := a.activeSide()
+	if s.scrubbed >= 0 {
+		a.toast("Resume live before stepping", true)
+		return
+	}
+	s.eng.StepTick()
+	a.playing = false
+}
+
+func (a *App) stepDay() {
+	if a.turbo != nil {
+		a.toast("Cancel turbo before stepping", true)
+		return
+	}
+	s := a.activeSide()
+	if s.scrubbed >= 0 {
+		a.toast("Resume live before stepping", true)
+		return
+	}
+	s.eng.StepDay()
+	a.playing = false
+}
+
+func (a *App) resetActive() {
+	a.cancelTurbo()
+	s := a.activeSide()
+	s.eng.Reset()
+	s.selectedID = 0
+	s.scrubbed = -1
+	s.fitPending = true
+	a.playing = false
+	a.toast("Reset to day 0", false)
+}
+
+func (a *App) fitActive() {
+	a.activeSide().fitPending = true
+}
+
+func (a *App) cancelTurbo() {
+	if a.turbo != nil {
+		a.turbo.Cancel()
+		a.turbo = nil
+	}
+}
+
+func (a *App) startTurbo(days int) {
+	s := a.activeSide()
+	if s.scrubbed >= 0 {
+		a.toast("Resume live before turbo", true)
+		return
+	}
+	if days <= 0 {
+		days = 100
+	}
+	a.playing = false
+	a.turbo = s.eng.StartTurbo(s.eng.Day()+days, nil)
+	a.toast(fmt.Sprintf("Turbo target: day %d", s.eng.Day()+days), false)
+}
+
+func (a *App) setSpeed(speed float64) {
+	if speed < 0.25 {
+		speed = 0.25
+	}
+	a.speed = speed
+}
+
+func (a *App) currentTick() int {
+	s := a.activeSide()
+	if s.scrubbed >= 0 {
+		return s.scrubbed
+	}
+	return s.eng.Day()
+}
+
+func (a *App) configSummary() string {
+	cfg := a.activeSide().eng.Config()
+	info := a.activeSide().eng.ModuleInfo()
+	return fmt.Sprintf("%s · seed %d · %d ticks/day", info.Name, cfg.Seed, cfg.TicksPerDay)
+}
+
+func mustModule(id engine.ModuleID) engine.Module {
+	m, ok := modules.NewModule(id)
+	if !ok {
+		panic("primer-studio: unknown module " + string(id))
+	}
+	return m
+}
+
+func elapsedMs(start time.Time) float64 {
+	return float64(time.Since(start).Microseconds()) / 1000
+}
+
+func ema(old, v float64) float64 {
+	if old <= 0 {
+		return v
+	}
+	return old*0.9 + v*0.1
+}
+
+func (a *App) timeDraw(target *float64, fn func()) {
+	start := time.Now()
+	fn()
+	*target = ema(*target, elapsedMs(start))
+}

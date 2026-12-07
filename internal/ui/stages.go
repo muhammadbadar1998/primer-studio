@@ -1,0 +1,306 @@
+package ui
+
+import (
+	"fmt"
+	"image"
+	"math"
+
+	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/muhammadbadar1998/primer-studio/internal/engine"
+	"github.com/muhammadbadar1998/primer-studio/internal/render"
+)
+
+type stageStats struct {
+	day         int
+	tickInDay   int
+	ticksPerDay int
+	population  int
+	live        bool
+	metrics     []engine.Metric
+	groups      []engine.GroupCount
+	nextDay     int
+	nextLabel   string
+	hasNext     bool
+	tick        int
+	events      int
+	snapshots   int
+	telemetry   int
+}
+
+func (a *App) drawStages(dst *ebiten.Image) {
+	lay := a.lastLayout
+	for i := 0; i < lay.StageCount; i++ {
+		s := a.sides[i]
+		if s == nil {
+			continue
+		}
+		stageRect := lay.Stages[i]
+		render.FillRoundRect(dst, float32(stageRect.Min.X), float32(stageRect.Min.Y), float32(stageRect.Dx()), float32(stageRect.Dy()), 10, a.th.Panel)
+		render.StrokeRoundRect(dst, float32(stageRect.Min.X), float32(stageRect.Min.Y), float32(stageRect.Dx()), float32(stageRect.Dy()), 10, 1, a.th.Border)
+
+		info := s.eng.ModuleInfo()
+		stageLabel := string([]rune(s.label)[:1])
+		a.tk.txt.Draw(dst, stageLabel, float64(stageRect.Min.X)+10, float64(stageRect.Min.Y)+5, 11, a.th.Accent, true, false)
+		status := "LIVE"
+		statusClr := a.th.Role(engine.RoleTertiary)
+		if s.scrubbed >= 0 {
+			status = fmt.Sprintf("SNAPSHOT DAY %d", s.scrubbed)
+			statusClr = a.th.Role(engine.RoleSecondary)
+		}
+		sw, _ := a.tk.txt.Measure(status, 11, true, false)
+		statusX := float64(stageRect.Max.X) - 10 - sw
+		diagRect := image.Rect(int(statusX)-72, stageRect.Min.Y+2, int(statusX)-6, stageRect.Min.Y+22)
+		moduleMax := float64(diagRect.Min.X) - (float64(stageRect.Min.X) + 34) - 8
+		if moduleMax < 30 {
+			moduleMax = 30
+		}
+		a.tk.txt.Draw(dst, a.tk.txt.Truncate(info.Name, moduleMax, 11, false, false), float64(stageRect.Min.X)+34, float64(stageRect.Min.Y)+5, 11, a.th.Muted, false, false)
+		a.tk.txt.Draw(dst, status, statusX, float64(stageRect.Min.Y)+6, 11, statusClr, true, false)
+		diagStyle := buttonGhost
+		if a.debugHUD {
+			diagStyle = buttonAccent
+		}
+		diagLabel := fmt.Sprintf("%.0f FPS", a.fpsShown)
+		if a.tk.button(dst, "stage-diag", diagRect, diagLabel, diagStyle) {
+			a.debugHUD = !a.debugHUD
+		}
+		if a.tk.hover(diagRect) {
+			a.tk.noteTooltip("Toggle the diagnostics overlay (F3).")
+		}
+		if i == a.active && lay.StageCount > 1 {
+			render.FillRoundRect(dst, float32(stageRect.Min.X)+2, float32(stageRect.Min.Y)+2, 3, float32(stageRect.Dy())-4, 2, a.th.Accent)
+		}
+
+		board := a.boardRect(i)
+		if s.fitPending || s.lastBoard != board {
+			bounds := s.eng.Config().Bounds
+			if bounds <= 0 {
+				bounds = 800
+			}
+			s.cam.Fit(bounds, board)
+			s.lastBoard = board
+			s.fitPending = false
+		}
+
+		overlaysOpen := a.modal != modalNone || a.tk.menuBlocking() || a.tk.active != ""
+		posX, posY := a.in.MX, a.in.MY
+		inBoard := rectContains(board, posX, posY) && !lay.overUI(posX, posY) && !overlaysOpen
+		if !overlaysOpen && inBoard {
+			if a.in.JustDown {
+				a.dragActive = true
+				a.dragSide = i
+				a.dragLastX = posX
+				a.dragLastY = posY
+				a.dragMoved = false
+				a.active = i
+			}
+			if a.in.WheelY != 0 {
+				factor := math.Pow(1.12, -a.in.WheelY)
+				s.cam.ZoomAt(factor, posX, posY)
+			}
+		}
+		if a.dragActive && a.dragSide == i && a.in.Down {
+			dx := posX - a.dragLastX
+			dy := posY - a.dragLastY
+			if math.Abs(dx)+math.Abs(dy) > 0.01 {
+				if math.Abs(dx)+math.Abs(dy) > 1.5 {
+					a.dragMoved = true
+				}
+				if a.dragMoved {
+					s.cam.Pan(dx, dy)
+				}
+			}
+			a.dragLastX = posX
+			a.dragLastY = posY
+		}
+		if a.dragActive && a.dragSide == i && a.in.JustUp {
+			a.dragActive = false
+			if !a.dragMoved && inBoard {
+				a.clickReady = true
+				a.clickSide = i
+				a.clickX = posX
+				a.clickY = posY
+			}
+		}
+
+		stats := stageStats{live: s.scrubbed < 0}
+		a.viewWorld(s, func(w *engine.World, m engine.Module, h *engine.History) {
+			a.board.Draw(dst, a.th, s.cam, w.Bounds)
+			render.DrawOverlays(dst, a.th, a.tk.txt, s.cam, m.Overlays(w))
+			a.food.Draw(dst, a.th, s.cam, w)
+			a.arena.DrawAgents(dst, a.th, a.tk.txt, s.cam, w, m, s.selectedID, s.hoverID, a.showSense)
+			a.effects.Draw(dst, a.th, s.cam, w)
+			render.DrawEvents(dst, a.th, a.tk.txt, s.cam, w, s.selectedID, s.hoverID)
+
+			stats.day = w.Day
+			stats.tickInDay = w.TickInDay
+			stats.ticksPerDay = w.TicksPerDay
+			stats.tick = w.Tick
+			stats.population = w.AliveCount()
+			stats.events = len(w.Events)
+			stats.snapshots = len(h.Snapshots)
+			stats.telemetry = len(h.Telemetry)
+			if s.scrubbed >= 0 {
+				if tel, ok := h.TelemetryAt(s.scrubbed); ok {
+					stats.metrics = tel.Metrics
+					stats.groups = tel.Groups
+				}
+			} else {
+				if tel, ok := h.LatestTelemetry(); ok {
+					stats.metrics = tel.Metrics
+					stats.groups = tel.Groups
+				}
+				if len(stats.metrics) == 0 {
+					tel := m.Telemetry(w)
+					stats.metrics = tel.Metrics
+					stats.groups = tel.Groups
+				}
+			}
+
+			hover := 0
+			bestDist := math.MaxFloat64
+			for idx := range w.Agents {
+				agent := &w.Agents[idx]
+				if !agent.Alive {
+					continue
+				}
+				sx, sy := s.cam.WorldToScreen(agent.X, agent.Y)
+				d := math.Hypot(sx-posX, sy-posY)
+				radius := (3.4 + agent.Size*3.6) * s.cam.Zoom
+				if d <= math.Max(10, radius+5) && d < bestDist {
+					bestDist = d
+					hover = agent.ID
+				}
+			}
+			s.hoverID = hover
+
+			if a.clickReady && a.clickSide == i {
+				a.clickReady = false
+				best := 0
+				bestDist = math.MaxFloat64
+				for idx := range w.Agents {
+					agent := &w.Agents[idx]
+					if !agent.Alive {
+						continue
+					}
+					sx, sy := s.cam.WorldToScreen(agent.X, agent.Y)
+					d := math.Hypot(sx-a.clickX, sy-a.clickY)
+					radius := (3.4 + agent.Size*3.6) * s.cam.Zoom
+					if d <= math.Max(13, radius+6) && d < bestDist {
+						bestDist = d
+						best = agent.ID
+					}
+				}
+				s.selectedID = best
+				if best != 0 {
+					a.inspectorOpen = true
+					s.follow = false
+				}
+			}
+		})
+
+		if next, ok := s.eng.NextScheduledDay(s.eng.Day()); ok {
+			for _, c := range s.eng.Schedule() {
+				if c.Day == next {
+					stats.nextDay = next
+					stats.nextLabel = c.Label
+					stats.hasNext = true
+				}
+			}
+		}
+
+		a.drawStageStats(dst, stageRect, s, stats, i)
+		a.drawStatusStrip(dst, stageRect, s)
+	}
+
+	if lay.StageCount == 2 {
+		mid := lay.Stage.Min.X + lay.Stage.Dx()/2
+		render.FillRoundRect(dst, float32(mid)-1, float32(lay.Stage.Min.Y)+8, 2, float32(lay.Stage.Dy())-16, 1, a.th.Border)
+	}
+}
+
+func (a *App) drawStageStats(dst *ebiten.Image, stage image.Rectangle, s *side, stats stageStats, index int) {
+	cardW := 236.0
+	cardH := 74.0
+	if stage.Dx() < 520 {
+		cardW = 196
+	}
+	x := float64(stage.Min.X) + 12
+	y := float64(stage.Min.Y) + 26
+	render.FillRoundRect(dst, float32(x), float32(y), float32(cardW), float32(cardH), 8, render.WithAlpha(a.th.PanelAlt, 0xE8))
+	render.StrokeRoundRect(dst, float32(x), float32(y), float32(cardW), float32(cardH), 8, 1, render.WithAlpha(a.th.Border, 0xD0))
+	a.tk.txt.Draw(dst, fmt.Sprintf("Day %d", stats.day), x+10, y+6, 17, a.th.Text, true, false)
+	pop := fmt.Sprintf("Population %d", stats.population)
+	pw, _ := a.tk.txt.Measure(pop, 11, false, true)
+	a.tk.txt.Draw(dst, pop, x+cardW-10-pw, y+10, 11, a.th.Muted, false, true)
+	progress := 0.0
+	if stats.ticksPerDay > 0 {
+		progress = float64(stats.tickInDay) / float64(stats.ticksPerDay)
+	}
+	render.FillRoundRect(dst, float32(x)+10, float32(y)+30, float32(cardW-20), 4, 2, a.th.Panel)
+	render.FillRoundRect(dst, float32(x)+10, float32(y)+30, float32((cardW-20)*progress), 4, 2, a.th.Accent)
+	chipX := x + 10
+	chipY := y + 42
+	for _, metric := range stats.metrics {
+		if chipX > x+cardW-60 {
+			break
+		}
+		text := fmt.Sprintf("%s %s", metric.Label, formatFloat(metric.Value))
+		tw, _ := a.tk.txt.Measure(text, 10, false, false)
+		render.FillRoundRect(dst, float32(chipX), float32(chipY), float32(tw)+10, 17, 5, render.WithAlpha(a.th.Panel, 0xD0))
+		a.tk.txt.Draw(dst, text, chipX+5, chipY+3, 10, a.th.Muted, false, false)
+		chipX += tw + 16
+	}
+	if stats.hasNext {
+		label := fmt.Sprintf("Next: %s (day %d)", stats.nextLabel, stats.nextDay)
+		a.tk.txt.Draw(dst, a.tk.txt.Truncate(label, cardW-20, 9, false, false), x+10, y+cardH-14, 9, a.th.Role(engine.RoleSecondary), false, false)
+	}
+
+	if a.debugHUD {
+		lines := []string{
+			fmt.Sprintf("FPS %.0f  TPS %.0f  speed %gx", a.fpsShown, ebiten.ActualTPS(), a.speed),
+			fmt.Sprintf("update %.2fms  step %.2fms  draw %.2fms", a.updateMs, a.stepMs, a.drawMs),
+			fmt.Sprintf("stage %.2f  sidebar %.2f  top %.2f  charts %.2f", a.drawStageMs, a.drawSidebarMs, a.drawTopMs, a.drawAnalyticsMs),
+			fmt.Sprintf("tick %d  day %d  agents %d  events %d", stats.tick, stats.day, stats.population, stats.events),
+			fmt.Sprintf("snapshots %d  telemetry rows %d", stats.snapshots, stats.telemetry),
+			fmt.Sprintf("live %v  turbo %v", s.scrubbed < 0, a.turbo != nil),
+			fmt.Sprintf("cpu %.0f%%  rss %.0fMB  heap %.0fMB  goroutines %d", a.sysCPU, a.sysRSSMB, a.sysHeapMB, a.sysGoroutines),
+			fmt.Sprintf("host load %.2f  mem %.0f%%", a.sysLoad, a.sysMemPct),
+		}
+		dx := float64(stage.Min.X) + 12
+		dy := float64(stage.Max.Y) - 150
+		render.FillRoundRect(dst, float32(dx), float32(dy), 340, 138, 6, render.WithAlpha(a.th.Panel, 0xE8))
+		render.StrokeRoundRect(dst, float32(dx), float32(dy), 340, 138, 6, 1, render.WithAlpha(a.th.Border, 0xD0))
+		for i, line := range lines {
+			a.tk.txt.Draw(dst, line, dx+8, dy+6+float64(i)*16, 10, a.th.Muted, false, true)
+		}
+	}
+
+	hint := "Drag to pan  ·  wheel to zoom  ·  click a blob"
+	hw, _ := a.tk.txt.Measure(hint, 10, false, false)
+	hintX := float64(stage.Max.X) - hw - 12
+	if !a.analyticsOpen {
+		hintX -= 100
+	}
+	a.tk.txt.Draw(dst, hint, hintX, float64(stage.Max.Y)-19, 10, a.th.Muted, false, false)
+	_ = index
+}
+
+func (a *App) drawStatusStrip(dst *ebiten.Image, stage image.Rectangle, s *side) {
+	if a.turbo != nil && a.turbo.Running() && a.sides[a.active] == s {
+		width := float64(stage.Dx()) - 24
+		pct := 0.0
+		target := a.turbo.Target()
+		if target > 0 {
+			pct = float64(s.eng.Day()) / float64(target)
+			if pct > 1 {
+				pct = 1
+			}
+		}
+		y := float64(stage.Max.Y) - 34
+		render.FillRoundRect(dst, float32(stage.Min.X)+12, float32(y), float32(width), 5, 2, a.th.Panel)
+		render.FillRoundRect(dst, float32(stage.Min.X)+12, float32(y), float32(width*pct), 5, 2, a.th.Role(engine.RoleSecondary))
+		label := fmt.Sprintf("Turbo day %d / %d", s.eng.Day(), target)
+		a.tk.txt.Draw(dst, label, float64(stage.Min.X)+12, float64(y)-16, 10, a.th.Role(engine.RoleSecondary), true, false)
+	}
+}

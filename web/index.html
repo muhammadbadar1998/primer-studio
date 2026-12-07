@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Primer Studio</title>
+<style>
+  :root { color-scheme: light dark; }
+  html, body { margin: 0; padding: 0; height: 100%; background: #f4f5f7; overflow: hidden; }
+  body { font: 14px/1.5 system-ui, -apple-system, "Noto Sans", sans-serif; color: #22262b; }
+  #status {
+    position: fixed; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 12px;
+    background: #f4f5f7; z-index: 10; transition: opacity 240ms ease;
+  }
+  #status h1 { margin: 0; font-size: 22px; letter-spacing: 0.18em; font-weight: 700; }
+  #status p { margin: 0; color: #5b6470; max-width: 40ch; text-align: center; }
+  #status.error p { color: #b3341f; }
+  .hidden { opacity: 0; pointer-events: none; }
+  @media (prefers-color-scheme: dark) {
+    html, body, #status { background: #121418; color: #e8eaed; }
+    #status p { color: #a7b0ba; }
+  }
+</style>
+</head>
+<body>
+<div id="status">
+  <h1>PRIMER STUDIO</h1>
+  <p id="status-text">Loading the simulation engine…</p>
+</div>
+<script src="wasm_exec.js"></script>
+<script>
+(async () => {
+  const status = document.getElementById("status");
+  const text = document.getElementById("status-text");
+  const fail = (message) => {
+    status.classList.add("error");
+    text.textContent = message;
+  };
+  if (typeof Go === "undefined") {
+    fail("wasm_exec.js did not load. Run `make wasm` and serve the web/ directory over HTTP.");
+    return;
+  }
+  const go = new Go();
+  let instance;
+  try {
+    const response = await fetch("primer-studio.wasm");
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    if (response.headers.get("Content-Type") === "application/wasm" && WebAssembly.instantiateStreaming) {
+      instance = await WebAssembly.instantiateStreaming(response.clone(), go.importObject);
+    } else {
+      instance = await WebAssembly.instantiate(await response.arrayBuffer(), go.importObject);
+    }
+  } catch (err) {
+    fail("Could not load primer-studio.wasm: " + err.message);
+    return;
+  }
+  status.classList.add("hidden");
+  window.addEventListener("pointerdown", () => {
+    const canvas = document.querySelector("canvas");
+    if (canvas && canvas.focus) canvas.focus();
+  });
+  try {
+    await go.run(instance.instance);
+  } catch (err) {
+    fail("The simulation stopped: " + err.message);
+    status.classList.remove("hidden");
+  }
+})();
+</script>
+</body>
+</html>

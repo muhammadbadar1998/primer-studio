@@ -1,0 +1,227 @@
+package ui
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/muhammadbadar1998/primer-studio/internal/engine"
+	"github.com/muhammadbadar1998/primer-studio/internal/modules"
+	"github.com/muhammadbadar1998/primer-studio/internal/storage"
+)
+
+func testEngine(t testing.TB, id engine.ModuleID, seed int64) *engine.Engine {
+	t.Helper()
+	m, ok := modules.NewModule(id)
+	if !ok {
+		t.Fatalf("module %s not registered", id)
+	}
+	e, err := engine.NewEngine(engine.Config{Seed: seed, TicksPerDay: 120, ModuleID: id}, m)
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	return e
+}
+
+func TestBuildScenarioRoundTrip(t *testing.T) {
+	e := testEngine(t, engine.ModuleRPS, 1234)
+	if err := e.SetParams(engine.Params{"mode": "spatial", "interactions_per_day": 7}); err != nil {
+		t.Fatalf("SetParams: %v", err)
+	}
+	a := &App{configName: "ui-roundtrip"}
+	a.sides[0] = &side{eng: e, label: "A", scrubbed: -1}
+
+	sc, err := a.buildScenario("ui-roundtrip.json")
+	if err != nil {
+		t.Fatalf("buildScenario: %v", err)
+	}
+	if sc.Name != "ui-roundtrip" {
+		t.Fatalf("name = %q, want ui-roundtrip", sc.Name)
+	}
+	if sc.Module != engine.ModuleRPS || sc.Seed != 1234 || sc.TicksPerDay != 120 {
+		t.Fatalf("scenario header = %s/%d/%d", sc.Module, sc.Seed, sc.TicksPerDay)
+	}
+	if got := engine.Enum(sc.Params, "mode", ""); got != "spatial" {
+		t.Fatalf("mode = %q, want spatial", got)
+	}
+	if got := engine.Int(sc.Params, "interactions_per_day", 0); got != 7 {
+		t.Fatalf("interactions_per_day = %d, want 7", got)
+	}
+
+	data, err := sc.Marshal()
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	back, err := storage.Unmarshal(data)
+	if err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if back.Name != sc.Name || back.Module != sc.Module || back.Seed != sc.Seed {
+		t.Fatalf("round trip lost header: %+v", back)
+	}
+	if got := engine.Enum(back.Params, "mode", ""); got != "spatial" {
+		t.Fatalf("round trip mode = %q", got)
+	}
+}
+
+func TestBuildScenarioIncludesVariantB(t *testing.T) {
+	a := &App{configName: "ab"}
+	a.sides[0] = &side{eng: testEngine(t, engine.ModuleHawkDove, 9), label: "A", scrubbed: -1}
+	a.sides[1] = &side{eng: testEngine(t, engine.ModuleHawkDove, 9), label: "B spatial", scrubbed: -1}
+	a.split = true
+	sc, err := a.buildScenario("ab")
+	if err != nil {
+		t.Fatalf("buildScenario: %v", err)
+	}
+	if sc.VariantB == nil {
+		t.Fatal("VariantB is nil for a split workspace")
+	}
+	if sc.VariantB.Label != "B spatial" {
+		t.Fatalf("VariantB label = %q", sc.VariantB.Label)
+	}
+}
+
+func TestAnalyticsTabsDeduplicateModuleCharts(t *testing.T) {
+	charts := []engine.ChartSpec{
+		{Kind: engine.ChartPopulation, Title: "Population"},
+		{Kind: engine.ChartSimplex, Title: "Simplex"},
+		{Kind: engine.ChartSimplex, Title: "Duplicate simplex"},
+		{Kind: engine.ChartAltruism, Title: "Altruism"},
+	}
+	tabs := buildAnalyticsTabs(charts)
+	keys := make([]string, len(tabs))
+	for i, tab := range tabs {
+		keys[i] = tab.key
+	}
+	want := []string{tabPopulation, tabTraits, tabScatter, tabFormulas, tabSimplex, tabAltruism}
+	if strings.Join(keys, ",") != strings.Join(want, ",") {
+		t.Fatalf("tabs = %v, want %v", keys, want)
+	}
+	if tabs[4].label != "Simplex" {
+		t.Fatalf("simplex label = %q", tabs[4].label)
+	}
+}
+
+func TestParamVisibleAndSliderFormat(t *testing.T) {
+	spec := engine.ParamSpec{Key: "mode", VisibleWhen: &engine.Condition{Key: "mode", Equals: "spatial"}}
+	if !paramVisible(spec, engine.Params{"mode": "spatial"}) {
+		t.Fatal("visible condition rejected matching value")
+	}
+	if paramVisible(spec, engine.Params{"mode": "well_mixed"}) {
+		t.Fatal("visible condition accepted non-matching value")
+	}
+	cases := []struct {
+		step float64
+		want string
+	}{
+		{1, "%.0f"},
+		{0.5, "%.1f"},
+		{0.01, "%.2f"},
+		{0.001, "%.3f"},
+		{0.0001, "%.4f"},
+	}
+	for _, tc := range cases {
+		if got := sliderFormat(engine.ParamSpec{Step: tc.step}); got != tc.want {
+			t.Fatalf("sliderFormat(step=%v) = %q, want %q", tc.step, got, tc.want)
+		}
+	}
+}
+
+func TestNewAppDefaults(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	a := NewApp()
+	if a.sides[0] == nil || a.split || a.active != 0 {
+		t.Fatalf("unexpected initial sides: split=%v active=%d", a.split, a.active)
+	}
+	if id := a.activeSide().eng.ModuleInfo().ID; id != engine.ModuleNatural {
+		t.Fatalf("initial module = %s", id)
+	}
+	cfg := a.activeSide().eng.Config()
+	if !a.th.Dark {
+		t.Fatal("default theme should be dark")
+	}
+	if cfg.Seed != 42 || cfg.TicksPerDay != 300 {
+		t.Fatalf("initial config = seed %d, ticks %d", cfg.Seed, cfg.TicksPerDay)
+	}
+	if a.seedText != "42" || !a.playing || a.speed != 0.5 || a.analyticsOpen {
+		t.Fatalf("unexpected initial UI state: seed=%q playing=%v speed=%g analytics=%v", a.seedText, a.playing, a.speed, a.analyticsOpen)
+	}
+	if w, h := a.Layout(800, 600); w != 1100 || h != 700 {
+		t.Fatalf("Layout(800,600) = %dx%d, want 1100x700", w, h)
+	}
+	if a.provider == nil {
+		t.Fatalf("native provider failed: %s", a.providerErr)
+	}
+}
+
+func TestLayoutInvariants(t *testing.T) {
+	lay := computeLayout(1600, 960, false, true, false, true, true)
+	if lay.StageCount != 2 {
+		t.Fatalf("StageCount = %d, want 2", lay.StageCount)
+	}
+	if lay.Stage.Empty() || lay.Timeline.Empty() || lay.Analytics.Empty() {
+		t.Fatal("stage, timeline, and analytics must be non-empty")
+	}
+	if lay.Stages[0].Overlaps(lay.Stages[1]) {
+		t.Fatal("split stages overlap")
+	}
+	for _, r := range [][2]float64{
+		{float64(lay.Stages[0].Min.X), float64(lay.Stages[0].Min.Y)},
+		{float64(lay.Stages[1].Max.X - 1), float64(lay.Stages[1].Max.Y - 1)},
+	} {
+		if !rectContains(lay.Stage, r[0], r[1]) {
+			t.Fatalf("split stage point %v outside stage %v", r, lay.Stage)
+		}
+	}
+	if lay.Timeline.Max.Y > lay.Analytics.Min.Y {
+		t.Fatalf("timeline %v overlaps analytics %v", lay.Timeline, lay.Analytics)
+	}
+	if lay.Analytics.Max.Y > 960-9 {
+		t.Fatalf("analytics extends past screen: %v", lay.Analytics)
+	}
+	if !rectContains(lay.Stage, float64(lay.Inspector.Min.X), float64(lay.Inspector.Min.Y)) ||
+		!rectContains(lay.Stage, float64(lay.Inspector.Max.X-1), float64(lay.Inspector.Max.Y-1)) {
+		t.Fatalf("inspector %v outside stage %v", lay.Inspector, lay.Stage)
+	}
+}
+
+func TestSidebarItemsHaveDrawFunctions(t *testing.T) {
+	a := &App{configName: "sidebar-test"}
+	a.sides[0] = &side{eng: testEngine(t, engine.ModuleNatural, 3), label: "A", scrubbed: -1}
+	for tab := range sidebarTabs {
+		a.sidebarTab = tab
+		for i, item := range a.sidebarItems(a.sides[0], 10, 300) {
+			if item.height < 0 {
+				t.Fatalf("tab %d item %d has negative height", tab, i)
+			}
+			if item.draw == nil {
+				t.Fatalf("tab %d item %d (height %.0f) has nil draw", tab, i, item.height)
+			}
+		}
+	}
+}
+
+func TestMergeInputAccumulatesEvents(t *testing.T) {
+	var pending Input
+	mergeInput(&pending, Input{MX: 10, MY: 20, JustDown: true, WheelY: 1, Chars: []rune("ab"), JustKeys: map[ebiten.Key]bool{ebiten.KeyA: true}})
+	mergeInput(&pending, Input{MX: 30, MY: 40, JustUp: true, WheelY: 2, Chars: []rune("cd"), JustKeys: map[ebiten.Key]bool{ebiten.KeyD: true}})
+	if !pending.JustDown || !pending.JustUp {
+		t.Fatalf("mouse edges lost: %+v", pending)
+	}
+	if pending.WheelY != 3 {
+		t.Fatalf("wheel = %v, want 3", pending.WheelY)
+	}
+	if string(pending.Chars) != "abcd" {
+		t.Fatalf("chars = %q, want abcd", string(pending.Chars))
+	}
+	if !pending.JustKeys[ebiten.KeyA] || !pending.JustKeys[ebiten.KeyD] {
+		t.Fatalf("keys lost: %v", pending.JustKeys)
+	}
+	if pending.MX != 30 || pending.MY != 40 {
+		t.Fatalf("position = (%v, %v), want (30, 40)", pending.MX, pending.MY)
+	}
+	pending.clearEvents()
+	if pending.JustDown || pending.JustUp || pending.WheelY != 0 || pending.Chars != nil || pending.JustKeys != nil {
+		t.Fatalf("clearEvents left events: %+v", pending)
+	}
+}

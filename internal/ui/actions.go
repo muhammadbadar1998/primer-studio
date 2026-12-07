@@ -1,0 +1,438 @@
+package ui
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/muhammadbadar1998/primer-studio/internal/engine"
+	"github.com/muhammadbadar1998/primer-studio/internal/modules"
+	"github.com/muhammadbadar1998/primer-studio/internal/presets"
+	"github.com/muhammadbadar1998/primer-studio/internal/storage"
+)
+
+func (a *App) replaceSide(index int, eng *engine.Engine, label string) {
+	a.cancelTurbo()
+	a.sides[index] = a.makeSide(eng, label)
+	if a.split && a.sides[1] == nil {
+		a.split = false
+	}
+	if a.active > a.sideCount()-1 {
+		a.active = a.sideCount() - 1
+	}
+}
+
+func (a *App) loadPreset(p presets.Preset) {
+	engA, err := p.Build(0, 0)
+	if err != nil {
+		a.toast(err.Error(), true)
+		return
+	}
+	var engB *engine.Engine
+	if p.B != nil {
+		engB, err = p.Build(1, 0)
+		if err != nil {
+			a.toast(err.Error(), true)
+			return
+		}
+	}
+	a.cancelTurbo()
+	labelA := p.A.Label
+	if labelA == "" {
+		labelA = "A"
+	}
+	a.sides[0] = a.makeSide(engA, labelA)
+	a.split = engB != nil
+	if engB != nil {
+		a.sides[1] = a.makeSide(engB, presetLabel(p, 1))
+	} else {
+		a.sides[1] = nil
+	}
+	a.active = 0
+	a.playing = true
+	a.speed = 0.5
+	a.analyticsTab = tabPopulation
+	a.inspectorOpen = false
+	a.modal = modalNone
+	a.toast("Loaded "+p.Name, false)
+}
+
+func presetLabel(p presets.Preset, sideIndex int) string {
+	if sideIndex == 1 && p.B != nil && p.B.Label != "" {
+		return p.B.Label
+	}
+	if p.A.Label != "" {
+		return p.A.Label
+	}
+	return "A"
+}
+
+func (a *App) setModule(id engine.ModuleID) {
+	m, ok := modules.NewModule(id)
+	if !ok {
+		a.toast("Unknown module "+string(id), true)
+		return
+	}
+	cfg := a.activeSide().eng.Config()
+	cfg.ModuleID = id
+	eng, err := engine.NewEngine(cfg, m)
+	if err != nil {
+		a.toast(err.Error(), true)
+		return
+	}
+	a.replaceSide(a.active, eng, a.activeSide().label)
+	a.playing = false
+	a.toast("Module: "+m.Info().Name, false)
+}
+
+func (a *App) setSplit(on bool) {
+	if on == a.split {
+		return
+	}
+	a.cancelTurbo()
+	if on {
+		src := a.activeSide()
+		cfg := src.eng.Config()
+		params := src.eng.Params()
+		schedule := src.eng.Schedule()
+
+		mA := mustModule(cfg.ModuleID)
+		if err := mA.SetParams(params); err != nil {
+			a.toast(err.Error(), true)
+			return
+		}
+		engA, err := engine.NewEngine(cfg, mA)
+		if err != nil {
+			a.toast(err.Error(), true)
+			return
+		}
+		mB := mustModule(cfg.ModuleID)
+		if err := mB.SetParams(params); err != nil {
+			a.toast(err.Error(), true)
+			return
+		}
+		engB, err := engine.NewEngine(cfg, mB)
+		if err != nil {
+			a.toast(err.Error(), true)
+			return
+		}
+		if err := engA.SetSchedule(schedule); err != nil {
+			a.toast(err.Error(), true)
+			return
+		}
+		if err := engB.SetSchedule(schedule); err != nil {
+			a.toast(err.Error(), true)
+			return
+		}
+		a.sides[0] = a.makeSide(engA, "A")
+		a.sides[1] = a.makeSide(engB, "B")
+		a.split = true
+		a.active = 0
+		a.toast("A/B split restarted both sides from day 0 with the shared seed", false)
+	} else {
+		keep := a.sides[a.active]
+		keep.label = "A"
+		a.sides[0] = keep
+		a.sides[1] = nil
+		a.split = false
+		a.active = 0
+		a.toast("A/B split disabled; keeping the active side", false)
+	}
+	a.playing = false
+}
+
+func (a *App) applyParamValue(spec engine.ParamSpec, value any) {
+	s := a.activeSide()
+	if s.scrubbed >= 0 {
+		a.toast("Resume live to edit parameters", true)
+		return
+	}
+	params := s.eng.Params()
+	params[spec.Key] = value
+	if err := s.eng.SetParams(params); err != nil {
+		a.toast(err.Error(), true)
+		return
+	}
+	if spec.Apply == engine.ApplyRestart {
+		a.playing = false
+		s.selectedID = 0
+	}
+}
+
+func (a *App) applySeed(seed int64) {
+	a.cancelTurbo()
+	if seed == 0 {
+		seed = 1
+	}
+	for i := 0; i < a.sideCount(); i++ {
+		s := a.sides[i]
+		s.eng.SetSeed(seed)
+		s.scrubbed = -1
+		s.selectedID = 0
+	}
+	a.seedText = strconv.FormatInt(seed, 10)
+	a.playing = false
+	a.toast(fmt.Sprintf("Seed set to %d; run restarted", seed), false)
+}
+
+func (a *App) randomizeSeed() {
+	seed := time.Now().UnixNano()%900000 + 1000
+	a.applySeed(seed)
+}
+
+func (a *App) branchAt(day int) {
+	s := a.activeSide()
+	next, err := s.eng.BranchAt(day)
+	if err != nil {
+		a.toast(err.Error(), true)
+		return
+	}
+	label := s.label
+	a.replaceSide(a.active, next, label)
+	a.sides[a.active].scrubbed = -1
+	a.playing = false
+	a.modal = modalNone
+	a.toast(fmt.Sprintf("Branched from day %d; future history discarded", day), false)
+}
+
+func (a *App) variantOf(s *side) storage.Variant {
+	cfg := s.eng.Config()
+	v := storage.Variant{Label: s.label, Module: cfg.ModuleID, Params: s.eng.Params()}
+	for _, c := range s.eng.Schedule() {
+		v.Schedule = append(v.Schedule, storage.ScheduledChange{Day: c.Day, Label: c.Label, Params: c.Params})
+	}
+	return v
+}
+
+func (a *App) buildScenario(name string) (storage.Scenario, error) {
+	name = strings.TrimSpace(strings.TrimSuffix(name, ".json"))
+	if name == "" {
+		name = strings.TrimSpace(strings.TrimSuffix(a.configName, ".json"))
+	}
+	if name == "" {
+		name = "scenario"
+	}
+	cfg := a.sides[0].eng.Config()
+	sc := storage.Scenario{
+		SchemaVersion: storage.SchemaVersion,
+		Name:          name,
+		Module:        cfg.ModuleID,
+		Seed:          cfg.Seed,
+		TicksPerDay:   cfg.TicksPerDay,
+		Params:        a.sides[0].eng.Params(),
+	}
+	va := a.variantOf(a.sides[0])
+	for _, c := range va.Schedule {
+		sc.Schedule = append(sc.Schedule, c)
+	}
+	if a.split {
+		vb := a.variantOf(a.sides[1])
+		sc.VariantB = &vb
+	}
+	if err := sc.Validate(); err != nil {
+		return storage.Scenario{}, err
+	}
+	return sc, nil
+}
+
+func (a *App) exportName(ext string) string {
+	base := strings.TrimSpace(strings.TrimSuffix(a.configName, ".json"))
+	if base == "" {
+		base = "primer"
+	}
+	return base + ext
+}
+
+func (a *App) exportTelemetryCSV() {
+	if a.provider == nil {
+		a.toast("No storage provider: "+a.providerErr, true)
+		return
+	}
+	s := a.activeSide()
+	cfg := s.eng.Config()
+	days := a.telemetryCopy(s, -1)
+	data, err := storage.ExportTelemetryCSV(cfg.ModuleID, cfg.Seed, days)
+	if err != nil {
+		a.toast(err.Error(), true)
+		return
+	}
+	loc, err := a.provider.Export(a.exportName(".csv"), data, "text/csv")
+	if err != nil {
+		a.toast(err.Error(), true)
+		return
+	}
+	a.toast("Exported "+loc, false)
+}
+
+func (a *App) exportTelemetryJSON() {
+	if a.provider == nil {
+		a.toast("No storage provider: "+a.providerErr, true)
+		return
+	}
+	s := a.activeSide()
+	cfg := s.eng.Config()
+	data, err := storage.ExportTelemetryJSON(cfg.ModuleID, cfg.Seed, s.eng.Params(), a.telemetryCopy(s, -1))
+	if err != nil {
+		a.toast(err.Error(), true)
+		return
+	}
+	loc, err := a.provider.Export(a.exportName("-telemetry.json"), data, "application/json")
+	if err != nil {
+		a.toast(err.Error(), true)
+		return
+	}
+	a.toast("Exported "+loc, false)
+}
+
+func (a *App) exportConfigFile() {
+	if a.provider == nil {
+		a.toast("No storage provider: "+a.providerErr, true)
+		return
+	}
+	sc, err := a.buildScenario(a.configName)
+	if err != nil {
+		a.toast(err.Error(), true)
+		return
+	}
+	data, err := storage.ExportScenarioJSON(sc)
+	if err != nil {
+		a.toast(err.Error(), true)
+		return
+	}
+	loc, err := a.provider.Export(a.exportName(".json"), data, "application/json")
+	if err != nil {
+		a.toast(err.Error(), true)
+		return
+	}
+	a.toast("Exported "+loc, false)
+}
+
+func (a *App) saveNamedConfig() {
+	if a.provider == nil {
+		a.toast("No storage provider: "+a.providerErr, true)
+		return
+	}
+	sc, err := a.buildScenario(a.configName)
+	if err != nil {
+		a.toast(err.Error(), true)
+		return
+	}
+	data, err := sc.Marshal()
+	if err != nil {
+		a.toast(err.Error(), true)
+		return
+	}
+	if err := a.provider.SaveConfig(a.configName, data); err != nil {
+		a.toast(err.Error(), true)
+		return
+	}
+	a.refreshConfigs()
+	a.toast("Saved config "+sc.Name, false)
+}
+
+func (a *App) refreshConfigs() {
+	if a.provider == nil {
+		a.configErr = a.providerErr
+		return
+	}
+	list, err := a.provider.ListConfigs()
+	if err != nil {
+		a.configErr = err.Error()
+		a.configs = nil
+		return
+	}
+	a.configErr = ""
+	a.configs = list
+}
+
+func (a *App) applyScenario(sc storage.Scenario) error {
+	engA, err := sc.BuildEngine(0, 0)
+	if err != nil {
+		return err
+	}
+	var engB *engine.Engine
+	if sc.VariantB != nil {
+		engB, err = sc.BuildEngine(1, 0)
+		if err != nil {
+			return err
+		}
+	}
+	a.cancelTurbo()
+	a.sides[0] = a.makeSide(engA, "A")
+	a.split = engB != nil
+	if engB != nil {
+		labelB := "B"
+		if sc.VariantB != nil && sc.VariantB.Label != "" {
+			labelB = sc.VariantB.Label
+		}
+		a.sides[1] = a.makeSide(engB, labelB)
+	} else {
+		a.sides[1] = nil
+	}
+	a.active = 0
+	a.playing = true
+	a.speed = 0.5
+	a.analyticsTab = tabPopulation
+	a.inspectorOpen = false
+	a.seedText = strconv.FormatInt(sc.Seed, 10)
+	a.configName = sc.Name
+	return nil
+}
+
+func (a *App) loadNamedConfig(name string) {
+	if a.provider == nil {
+		a.toast("No storage provider: "+a.providerErr, true)
+		return
+	}
+	data, err := a.provider.LoadConfig(name)
+	if err != nil {
+		a.toast(err.Error(), true)
+		return
+	}
+	sc, err := storage.Unmarshal(data)
+	if err != nil {
+		a.toast(err.Error(), true)
+		return
+	}
+	if err := a.applyScenario(sc); err != nil {
+		a.toast(err.Error(), true)
+		return
+	}
+	a.toast("Loaded "+sc.Name, false)
+}
+
+func (a *App) deleteNamedConfig(name string) {
+	if a.provider == nil {
+		return
+	}
+	if err := a.provider.DeleteConfig(name); err != nil {
+		a.toast(err.Error(), true)
+		return
+	}
+	a.refreshConfigs()
+	a.toast("Deleted "+name, false)
+}
+
+func (a *App) importConfigFile() {
+	if a.provider == nil {
+		a.toast("No storage provider: "+a.providerErr, true)
+		return
+	}
+	name, data, err := a.provider.ImportJSON()
+	if err != nil {
+		a.toast(err.Error(), true)
+		return
+	}
+	sc, err := storage.Unmarshal(data)
+	if err != nil {
+		a.modalMsg = err.Error()
+		a.modal = modalImportError
+		return
+	}
+	if err := a.applyScenario(sc); err != nil {
+		a.toast(err.Error(), true)
+		return
+	}
+	a.toast("Imported "+name, false)
+}

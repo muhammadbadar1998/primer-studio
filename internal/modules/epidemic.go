@@ -1,0 +1,452 @@
+package modules
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/muhammadbadar1998/primer-studio/internal/engine"
+)
+
+const (
+	StateS = iota
+	StateE
+	StateI
+	StateR
+	StateD
+)
+
+var epidemicSpecs = []engine.ParamSpec{
+	intSpec("population", "Population", "Presets", "World", 200, 10, 800, engine.ApplyRestart),
+	intSpec("communities", "Communities", "Presets", "World", 2, 2, 4, engine.ApplyRestart),
+	floatSpec("bridge_rate", "Daily travel rate", "Rules", "Communities", 0.01, 0, 1, 0.005, engine.ApplyLive),
+	floatSpec("transmission_radius", "Transmission radius", "Rules", "Transmission", 18, 4, 120, 1, engine.ApplyLive),
+	floatSpec("beta", "Daily transmission β", "Rules", "Transmission", 0.35, 0, 1, 0.01, engine.ApplyLive),
+	intSpec("incubation_days", "Incubation days", "Rules", "Disease", 3, 0, 40, engine.ApplyLive),
+	intSpec("infectious_days", "Infectious days", "Rules", "Disease", 7, 1, 60, engine.ApplyLive),
+	floatSpec("cfr", "Case fatality rate", "Rules", "Disease", 0.02, 0, 1, 0.005, engine.ApplyLive),
+	floatSpec("asymptomatic_rate", "Asymptomatic rate", "Rules", "Disease", 0.3, 0, 1, 0.01, engine.ApplyLive),
+	floatSpec("asymptomatic_factor", "Asymptomatic transmission factor", "Rules", "Disease", 0.5, 0, 1, 0.05, engine.ApplyLive),
+	intSpec("immunity_days", "Immunity days", "Rules", "Disease", 90, 0, 365, engine.ApplyLive),
+	floatSpec("distancing", "Social distancing", "Interventions", "Policy", 0, 0, 0.95, 0.01, engine.ApplyLive),
+	boolSpec("quarantine", "Quarantine enabled", "Interventions", "Policy", false, engine.ApplyLive),
+	intSpec("quarantine_delay", "Quarantine detection delay", "Interventions", "Policy", 3, 0, 30, engine.ApplyLive),
+	floatSpec("vaccination_rate", "Vaccination per day", "Interventions", "Policy", 0.005, 0, 1, 0.001, engine.ApplyLive),
+	intSpec("initial_infected", "Initial infected", "Presets", "Outbreak", 5, 0, 200, engine.ApplyRestart),
+	boolSpec("births", "Births enabled", "Rules", "Life", false, engine.ApplyLive),
+	floatSpec("birth_rate", "Birth rate per day", "Rules", "Life", 0.005, 0, 0.1, 0.001, engine.ApplyLive),
+	intSpec("max_agents", "Maximum agents", "Rules", "Limits", 1000, 10, 2000, engine.ApplyLive),
+}
+
+// Epidemic implements an SEIR model with interventions and communities.
+type Epidemic struct {
+	params     engine.Params
+	centers    [][2]float64
+	cumulative int
+	peak       float64
+	rt         float64
+	vaccinated int
+	travelers  int
+}
+
+func NewEpidemic() *Epidemic { return &Epidemic{params: engine.DefaultsOf(epidemicSpecs)} }
+
+func (m *Epidemic) ID() engine.ModuleID { return engine.ModuleEpidemic }
+func (m *Epidemic) Info() engine.ModuleInfo {
+	return engine.ModuleInfo{ID: engine.ModuleEpidemic, Name: "Epidemic", Short: "Epidemic", Description: "SEIR dynamics, interventions, and multi-community spread."}
+}
+func (m *Epidemic) ParamSpecs() []engine.ParamSpec { return epidemicSpecs }
+func (m *Epidemic) DefaultParams() engine.Params   { return engine.DefaultsOf(epidemicSpecs) }
+func (m *Epidemic) Params() engine.Params {
+	if m.params == nil {
+		return m.DefaultParams()
+	}
+	return engine.CloneParams(m.params)
+}
+func (m *Epidemic) SetParams(p engine.Params) error {
+	if err := engine.ValidateParams(epidemicSpecs, p); err != nil {
+		return err
+	}
+	m.params = engine.Merge(engine.DefaultsOf(epidemicSpecs), p)
+	return nil
+}
+func (m *Epidemic) Clone() engine.Module {
+	out := *m
+	out.params = m.Params()
+	out.centers = append([][2]float64(nil), m.centers...)
+	return &out
+}
+
+func (m *Epidemic) Init(w *engine.World) {
+	p := m.params
+	w.MaxAgents = engine.Int(p, "max_agents", w.MaxAgents)
+	n := engine.Int(p, "communities", 2)
+	m.centers = m.centers[:0]
+	cx, cy := w.Bounds/2, w.Bounds/2
+	ring := w.Bounds * 0.3
+	for i := 0; i < n; i++ {
+		angle := 2 * math.Pi * float64(i) / float64(n)
+		m.centers = append(m.centers, [2]float64{cx + math.Cos(angle)*ring, cy + math.Sin(angle)*ring})
+	}
+	m.cumulative, m.peak, m.rt, m.vaccinated, m.travelers = 0, 0, 0, 0, 0
+	pop := engine.Int(p, "population", 200)
+	infected := engine.Int(p, "initial_infected", 5)
+	for i := 0; i < pop; i++ {
+		community := i % n
+		center := m.centers[community]
+		x := center[0] + w.RNG.Range(-w.Bounds*0.12, w.Bounds*0.12)
+		y := center[1] + w.RNG.Range(-w.Bounds*0.12, w.Bounds*0.12)
+		a := engine.Agent{
+			X: x, Y: y, HomeX: x, HomeY: y, Size: 1, Speed: 1, Sense: 40,
+			Energy: 100, Community: community, Generation: 1, InfectionState: StateS,
+		}
+		idx := w.AddAgent(a)
+		w.Agents[idx].Lineage = w.Agents[idx].ID
+		if i < infected {
+			m.infect(w, &w.Agents[idx], w.Tick)
+		}
+	}
+}
+
+func (m *Epidemic) BeginDay(w *engine.World) {
+	p := m.params
+	vaccRate := engine.Float(p, "vaccination_rate", 0)
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		if !a.Alive {
+			continue
+		}
+		if a.InfectionState == StateS && w.RNG.Float64() < vaccRate {
+			a.InfectionState = StateR
+			a.InfectedTick = w.Tick
+			a.RecoveredTick = w.Tick
+			a.InfectiousUntil = w.Tick + engine.Int(p, "immunity_days", 90)*w.TicksPerDay
+			m.vaccinated++
+		}
+	}
+	if engine.Bool(p, "births", false) {
+		rate := engine.Float(p, "birth_rate", 0)
+		existing := w.AliveCount()
+		for i := 0; i < existing; i++ {
+			if w.RNG.Float64() >= rate {
+				continue
+			}
+			if w.AliveCount() >= w.MaxAgents {
+				break
+			}
+			n := max(1, len(m.centers))
+			c := w.RNG.Intn(n)
+			center := m.centers[c]
+			x := center[0] + w.RNG.Range(-w.Bounds*0.1, w.Bounds*0.1)
+			y := center[1] + w.RNG.Range(-w.Bounds*0.1, w.Bounds*0.1)
+			w.AddAgent(engine.Agent{X: x, Y: y, HomeX: x, HomeY: y, Size: 1, Speed: 1, Sense: 40, Energy: 100, Community: c, Generation: 1})
+		}
+	}
+	bridge := engine.Float(p, "bridge_rate", 0)
+	if bridge > 0 && len(m.centers) > 1 {
+		for i := range w.Agents {
+			a := &w.Agents[i]
+			if !a.Alive || a.Quarantined || w.RNG.Float64() >= bridge {
+				continue
+			}
+			a.Community = (a.Community + 1) % len(m.centers)
+			center := m.centers[a.Community]
+			a.HomeX = center[0] + w.RNG.Range(-w.Bounds*0.1, w.Bounds*0.1)
+			a.HomeY = center[1] + w.RNG.Range(-w.Bounds*0.1, w.Bounds*0.1)
+			m.travelers++
+		}
+	}
+}
+
+func (m *Epidemic) infect(w *engine.World, a *engine.Agent, tick int) {
+	p := m.params
+	if a.InfectionState != StateS || !a.Alive {
+		return
+	}
+	asymp := w.RNG.Float64() < engine.Float(p, "asymptomatic_rate", 0)
+	a.Symptomatic = !asymp
+	a.InfectedTick = tick
+	a.PushLog(engine.LogEntry{Tick: int32(tick), Kind: engine.LogInfected, Other: int32(a.ID)})
+	w.AddEvent(engine.EventInfected, a.X, a.Y, 1, a.ID)
+	m.cumulative++
+	incubation := engine.Int(p, "incubation_days", 0)
+	if incubation > 0 {
+		a.InfectionState = StateE
+		a.InfectiousUntil = tick + incubation*w.TicksPerDay
+	} else {
+		a.InfectionState = StateI
+		a.InfectiousUntil = tick + engine.Int(p, "infectious_days", 7)*w.TicksPerDay
+	}
+}
+
+func (m *Epidemic) progress(w *engine.World, a *engine.Agent) {
+	p := m.params
+	switch a.InfectionState {
+	case StateE:
+		if w.Tick >= a.InfectiousUntil {
+			a.InfectionState = StateI
+			a.InfectedTick = w.Tick
+			a.InfectiousUntil = w.Tick + engine.Int(p, "infectious_days", 7)*w.TicksPerDay
+		}
+	case StateI:
+		if engine.Bool(p, "quarantine", false) && !a.Quarantined {
+			delay := engine.Int(p, "quarantine_delay", 3) * w.TicksPerDay
+			if w.Tick-a.InfectedTick >= delay {
+				a.Quarantined = true
+				a.X, a.Y = w.Bounds-55, 55
+			}
+		}
+		if w.Tick >= a.InfectiousUntil {
+			if w.RNG.Float64() < engine.Float(p, "cfr", 0) {
+				a.InfectionState = StateD
+				a.Alive = false
+				w.DiedToday++
+				a.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogDied, Other: int32(a.ID)})
+				w.AddEvent(engine.EventDied, a.X, a.Y, 0, a.ID)
+			} else {
+				a.InfectionState = StateR
+				a.RecoveredTick = w.Tick
+				a.InfectiousUntil = w.Tick + engine.Int(p, "immunity_days", 90)*w.TicksPerDay
+				a.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogRecovered, Other: int32(a.ID)})
+				w.AddEvent(engine.EventRecovered, a.X, a.Y, 0, a.ID)
+			}
+		}
+	case StateR:
+		if w.Tick >= a.InfectiousUntil {
+			a.InfectionState = StateS
+		}
+	}
+}
+
+func (m *Epidemic) Step(w *engine.World) {
+	p := m.params
+	w.RebuildGrids()
+	for i := range w.Agents {
+		if w.Agents[i].Alive {
+			m.progress(w, &w.Agents[i])
+		}
+	}
+	beta := engine.Float(p, "beta", 0)
+	radius := engine.Float(p, "transmission_radius", 18)
+	distancing := engine.Float(p, "distancing", 0)
+	asympFactor := engine.Float(p, "asymptomatic_factor", 0.5)
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		if !a.Alive || a.InfectionState != StateI || a.Quarantined {
+			continue
+		}
+		eff := beta * (1 - distancing)
+		if !a.Symptomatic {
+			eff *= asympFactor
+		}
+		if eff <= 0 {
+			continue
+		}
+		perTick := 1 - math.Pow(1-eff, 1/float64(w.TicksPerDay))
+		candidates := w.AgentGrid.QueryCircle(a.X, a.Y, radius, nil)
+		for _, id := range candidates {
+			j, ok := w.Find(id)
+			if !ok || j == i {
+				continue
+			}
+			b := &w.Agents[j]
+			if !b.Alive || b.InfectionState != StateS {
+				continue
+			}
+			if dist2(a.X, a.Y, b.X, b.Y) > radius*radius {
+				continue
+			}
+			if w.RNG.Float64() < perTick {
+				m.infect(w, b, w.Tick)
+			}
+		}
+	}
+	boxX, boxY := w.Bounds-55, 55.0
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		if !a.Alive {
+			continue
+		}
+		if a.Quarantined {
+			a.X, a.Y = boxX, boxY
+			continue
+		}
+		if dist2(a.X, a.Y, a.HomeX, a.HomeY) > 14*14 {
+			Steer(a, a.HomeX, a.HomeY, 1.4)
+		} else {
+			Wander(a, w.RNG, 1.1)
+		}
+		Bound(a, w)
+	}
+}
+
+func (m *Epidemic) EndDay(w *engine.World) {
+	m.updateMetrics(w)
+}
+
+func (m *Epidemic) updateMetrics(w *engine.World) {
+	p := m.params
+	alive, susceptible, infectious := 0, 0, 0
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		if !a.Alive {
+			continue
+		}
+		alive++
+		if a.InfectionState == StateS {
+			susceptible++
+		}
+		if a.InfectionState == StateI {
+			infectious++
+		}
+	}
+	beta := engine.Float(p, "beta", 0)
+	radius := engine.Float(p, "transmission_radius", 18)
+	density := float64(alive) / (w.Bounds * w.Bounds)
+	contacts := density * math.Pi * radius * radius
+	r0 := beta * contacts * float64(engine.Int(p, "infectious_days", 7))
+	if r0 < 0 {
+		r0 = 0
+	}
+	rt := r0 * float64(susceptible) / float64(max(1, alive))
+	if m.rt == 0 {
+		m.rt = rt
+	} else {
+		m.rt = 0.85*m.rt + 0.15*rt
+	}
+	peak := 100 * float64(infectious) / float64(max(1, alive))
+	if peak > m.peak {
+		m.peak = peak
+	}
+}
+
+func R0(beta, contacts, infectiousDays float64) float64 {
+	if beta < 0 || contacts < 0 || infectiousDays < 0 {
+		return 0
+	}
+	return beta * contacts * infectiousDays
+}
+
+func StateName(state int) string {
+	switch state {
+	case StateS:
+		return "Susceptible"
+	case StateE:
+		return "Exposed"
+	case StateI:
+		return "Infectious"
+	case StateR:
+		return "Recovered"
+	default:
+		return "Dead"
+	}
+}
+
+func (m *Epidemic) Telemetry(w *engine.World) engine.Telemetry {
+	t := engine.Telemetry{Population: w.AliveCount()}
+	counts := [5]int{}
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		if !a.Alive {
+			if a.InfectionState == StateD {
+				counts[StateD]++
+			}
+			continue
+		}
+		if a.InfectionState >= 0 && a.InfectionState < 5 {
+			counts[a.InfectionState]++
+		}
+	}
+	keys := []string{"s", "e", "i", "r", "d"}
+	labels := []string{"Susceptible", "Exposed", "Infectious", "Recovered", "Dead"}
+	for i, c := range counts {
+		t.AddGroup(keys[i], labels[i], c)
+	}
+	p := m.params
+	radius := engine.Float(p, "transmission_radius", 18)
+	density := float64(t.Population) / (w.Bounds * w.Bounds)
+	contacts := density * math.Pi * radius * radius
+	r0 := R0(engine.Float(p, "beta", 0), contacts, float64(engine.Int(p, "infectious_days", 7)))
+	t.AddMetric("r0", "R0", r0)
+	t.AddMetric("rt", "Rt", m.rt)
+	t.AddMetric("peak", "Peak infectious %", m.peak)
+	t.AddMetric("cumulative", "Cumulative cases", float64(m.cumulative))
+	t.AddMetric("vaccinated", "Vaccinated", float64(m.vaccinated))
+	t.AddMetric("travelers", "Travelers", float64(m.travelers))
+	t.AddMetric("deaths", "Deaths", float64(w.DiedToday))
+	t.Epidemic = &engine.EpidemicTelemetry{
+		S: counts[StateS], E: counts[StateE], I: counts[StateI], R: counts[StateR], D: counts[StateD],
+		R0: r0, Rt: m.rt, PeakInfected: m.peak, Cumulative: m.cumulative,
+	}
+	return t
+}
+
+func (m *Epidemic) Charts() []engine.ChartSpec {
+	out := BaseCharts()
+	out = append(out, engine.ChartSpec{Kind: engine.ChartEpidemic, Title: "Epidemic", XLabel: "Day", YLabel: "Agents"})
+	return out
+}
+
+func (m *Epidemic) Formulas() []engine.FormulaLine {
+	p := m.params
+	return []engine.FormulaLine{
+		{Label: "R0", Expression: fmt.Sprintf("R0 = β · c · D = %.3g · c · %d", engine.Float(p, "beta", 0), engine.Int(p, "infectious_days", 0))},
+		{Label: "Contacts", Expression: "c = (N / area) · π · radius²"},
+		{Label: "Rt", Expression: "Rt = R0 · S/N, smoothed over days"},
+		{Label: "Per-tick infection", Expression: "p = 1 − (1 − β_eff)^(1/ticksPerDay)"},
+		{Label: "Interventions", Expression: fmt.Sprintf("distancing %.2f, quarantine %v, vaccination %.3f/day", engine.Float(p, "distancing", 0), engine.Bool(p, "quarantine", false), engine.Float(p, "vaccination_rate", 0))},
+	}
+}
+
+func (m *Epidemic) DescribeAgent(w *engine.World, a *engine.Agent) engine.AgentInfo {
+	return engine.AgentInfo{
+		Title: fmt.Sprintf("Agent #%d", a.ID),
+		Fields: []engine.InfoField{
+			{Label: "State", Value: StateName(a.InfectionState)},
+			{Label: "Community", Value: fmt.Sprintf("%d", a.Community)},
+			{Label: "Asymptomatic", Value: fmt.Sprintf("%v", !a.Symptomatic)},
+			{Label: "Quarantined", Value: fmt.Sprintf("%v", a.Quarantined)},
+			{Label: "Infected tick", Value: fmt.Sprintf("%d", a.InfectedTick)},
+			{Label: "Infectious until", Value: fmt.Sprintf("%d", a.InfectiousUntil)},
+			{Label: "Age", Value: fmt.Sprintf("%d days", a.AgeDays)},
+		},
+		Log: describeLog(a),
+	}
+}
+
+func (m *Epidemic) Visual(w *engine.World, a *engine.Agent) engine.AgentVisual {
+	v := engine.AgentVisual{Role: engine.RolePrimary, Alpha: 1}
+	switch a.InfectionState {
+	case StateE:
+		v.Role = engine.RoleYellow
+		v.Ring = engine.RingExposed
+	case StateI:
+		v.Role = engine.RoleAlert
+		v.Ring = engine.RingInfected
+	case StateR:
+		v.Role = engine.RoleTertiary
+		v.Ring = engine.RingRecovered
+	case StateD:
+		v.Role = engine.RoleNeutral
+	}
+	if a.Quarantined {
+		v.Ring = engine.RingQuarantine
+	}
+	return v
+}
+
+func (m *Epidemic) Overlays(w *engine.World) []engine.Overlay {
+	out := make([]engine.Overlay, 0, len(m.centers)*2+1)
+	for _, c := range m.centers {
+		out = append(out, engine.Overlay{Kind: engine.OverlayCircle, X: c[0], Y: c[1], Radius: w.Bounds * 0.12, Color: engine.RoleNeutral, Label: "Community"})
+	}
+	for i := 0; i+1 < len(m.centers); i++ {
+		out = append(out, engine.Overlay{Kind: engine.OverlayBridge, X: m.centers[i][0], Y: m.centers[i][1], X2: m.centers[i+1][0], Y2: m.centers[i+1][1], Color: engine.RoleNeutral})
+	}
+	if len(m.centers) > 2 {
+		out = append(out, engine.Overlay{Kind: engine.OverlayBridge, X: m.centers[len(m.centers)-1][0], Y: m.centers[len(m.centers)-1][1], X2: m.centers[0][0], Y2: m.centers[0][1], Color: engine.RoleNeutral})
+	}
+	if engine.Bool(m.params, "quarantine", false) {
+		out = append(out, engine.Overlay{Kind: engine.OverlayQuarantine, X: w.Bounds - 95, Y: 15, X2: w.Bounds - 15, Y2: 95, Color: engine.RoleAlert, Label: "Quarantine"})
+	}
+	return out
+}

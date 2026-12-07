@@ -1,0 +1,108 @@
+# Progress
+
+## Primer Studio bootstrap — Phase 0
+
+Plan: `.kilo/plans/1796592448600-primer-studio-plan.md` -> `.kilo/work/PLAN.md`.
+Branch: `feat/primer-studio`. Tier: T1/T2.
+
+Done:
+- Target repo confirmed empty; no `.git` present, so history is deferred until `git init` is
+  available/approved.
+- Reference harness read from `EconData migration` for structure only; no domain prose copied.
+- `kilo.jsonc`, `.kilo/WORKFLOW.md`, append-only plugin, package files, and the six working
+  documents created.
+- Root `AGENTS.md`, `README.md`, `.editorconfig`, `.gitignore` written with Primer content.
+- `go.mod` scaffolded (`go 1.25.0`) and Ebitengine `v2.10.6` fetched.
+
+Observed:
+- `cat /usr/lib/go-1.26/VERSION` -> `go1.26.8`.
+- `go get github.com/hajimehoshi/ebiten/v2@v2.10.6` -> added Ebitengine and its dependencies.
+- `ls /home/muadba/Documents/Code/simulations` before bootstrap -> only `.` and `..`.
+
+Next: scaffold package layout, fonts/assets, theme, and an empty Ebitengine window; then engine
+core tests.
+
+## Primer Studio implementation — resume 2026-12-06 (post-crash)
+
+Plan: `.kilo/plans/1796592448600-primer-studio-plan.md` (source of record, outside repo).
+Branch: `feat/primer-studio` deferred until `git init` is authorized. Tier: T2 implementation.
+
+Done (observed before resume):
+- `go build ./...` exit 0; `go test ./...` green for engine, modules, presets, storage.
+- Engine core, all seven modules + sandbox, presets, storage providers/tests exist.
+- `internal/render/theme.go` and `iso.go` exist; theme formatting fixed on resume.
+- Assets fonts are copied; `internal/assets` embed package, `internal/ui`, and
+  `cmd/primer-studio` are still missing.
+
+Next: assets embed + render visuals + UI shell + desktop entry; then full verify gate.
+- [2026-12-06] [DONE] Resumed crashed session; repo state reconciled against transcript.
+
+## UAT feedback round 1 — 2026-12-06
+
+Source: user tested the native build. Findings recorded in ISSUES.md:
+- Many buttons unresponsive; UI glitchy.
+- UI small; board activity hard to see.
+- Simulation slow/glitchy (may be software EGL in sandbox, but optimize anyway).
+
+Fixes in this round:
+- Accumulate `Input` events in `App.pending` until Draw consumes them.
+- Guard nil sidebar item draw funcs (startup panic fix).
+- Tighter board fit, larger blobs, larger default window.
+- Per-side telemetry cache; simplified high-density agent rendering.
+
+Next: rebuild, verify, re-run UAT if a usable X display/window can be captured.
+- [2026-12-06] [DONE] Recorded user UAT feedback and root-cause hypotheses.
+- [2026-12-06] [DONE] Input accumulation, sidebar nil guard, larger board/blobs/window,
+  telemetry cache, dense-render fallback, F3 timing HUD.
+- [2026-12-06] [DONE] Benchmarks added: `internal/modules/perf_test.go`,
+  `internal/ui/perf_test.go`; `make bench` target. One-shot results in
+  `.kilo/work/OPTIMIZATIONS.md`.
+- [2026-12-06] [DONE] Regression tests + mutation proof: input accumulation, sidebar draw
+  functions. Full gate pending after doc edits.
+- [2026-12-06] [NOTE] Host VS Code crashed during two heavy benchmark runs; benchmarks were
+  reduced (180-day cache setup, 3k synthetic rows) and bounded via Makefile env. Avoid
+  launching interactive UAT on the user's display without permission.
+
+### Verification round — 2026-12-06 17:51 UTC
+
+- `gofmt -l cmd internal` -> empty.
+- `go build ./...` -> exit 0.
+- `go vet ./...` -> exit 0 (part of verify.sh).
+- `go test ./...` -> all packages pass.
+- `go test -race ./...` -> all packages pass.
+- `bash scripts/verify.sh` -> `verify: ok`.
+- `bash scripts/verify-wasm.sh` -> `wasm artifacts: ok`.
+- `make build` -> `bin/primer-studio` rebuilt (20,394,708 bytes).
+- Benchmarks (one-shot, bounded): StepDay 0.82-1.72 ms/day; AdvanceFrame 4.7-98.5 us/tick;
+  AnalyticsDataPrep 0.16 ms/op, 154 KB/op; TelemetryCacheHit 0 B/op.
+- Un-run: interactive graphical UAT (window capture on the host display not yet established;
+  user retest requested). No git commit/branch/PR (not a git repository).
+
+### Process update — 2026-12-07 01:24 UTC
+
+- Pulled in `/home/muadba/Documents/Code/EconData/.kilo/WORKFLOW.md` per user request.
+- Adopt its process rules for this work: tier classification before each task, six-phase loop,
+  test-first with mutation proof, append-only `.kilo/work/*` docs, verification ledger with
+  observed output, and Draft PR discipline.
+- Repo facts and commands remain governed by this repo's `AGENTS.md` (Go/Ebitengine), not
+  EconData's .NET/SQLite commands.
+- Current state: dark-by-default UI, sprite-rendered agents, food sprites, role silhouettes,
+  action effects, 1/2x default speed, chart layout fixes, EGL X11 launch fix. Full verify is
+  pending after the last inspector/scrollbar/axis edits.
+
+### Workflow adaptation — 2026-12-07 01:27 UTC
+
+- Adapted `.kilo/WORKFLOW.md` from the EconData process for Primer Studio.
+- Added explicit cross-project note; removed/implicitly excluded EconData .NET/SQLite/Blazor
+  commands and mapped verification to Go/Ebitengine (`scripts/verify.sh`, `verify-wasm.sh`,
+  `make bench`, F3 diagnostics).
+- Added Primer Performance & Graphical UAT section (focused-window FPS rule, software-EGL
+  caveat, F3 metrics, screenshot/profile hygiene).
+- Tightened test-first (real implementations, no mocked deterministic math), Step 4 command
+  list, PR/no-git handling, and performance evidence in plans/PR bodies.
+- Pending user approval; no Git commit (worktree has no `.git`).
+- [2026-12-07] Fetched `.kilo/work/antislop.md`, added it to `kilo.jsonc` instructions and noted
+  its UI-only scope in `.kilo/WORKFLOW.md`. Commit blocked: worktree is not a Git repository.
+  Awaiting approval to initialize Git.
+
+

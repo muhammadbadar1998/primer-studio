@@ -1,0 +1,69 @@
+# Plan — Primer Studio
+
+Source of record: `.kilo/plans/1796592448600-primer-studio-plan.md`.
+Branch: `feat/primer-studio` (initial build; created after the first commit).
+Tier: **T3** for engine/simulation architecture and determinism; **T2** for implementation;
+**T1** for docs and mechanical edits. Escalation trigger: a failing determinism, race, or
+render-performance design that survives one T2 fix attempt.
+
+## Status
+
+- Phase 0 (harness bootstrap) in progress.
+- Phases 1–17 not started.
+
+## Phase 0 deliverables
+
+| ID | Deliverable | State |
+|---|---|---|
+| 0.1 | Root `kilo.jsonc` points only at Primer paths and commands | done |
+| 0.2 | `.kilo/WORKFLOW.md` recreates the process with Primer commands | done |
+| 0.3 | Append-only plugin + package files present | done |
+| 0.4 | Six `.kilo/work/*.md` documents created with reference schemas | done |
+| 0.5 | `AGENTS.md`, `README.md`, `.editorconfig`, `.gitignore` | done |
+| 0.6 | `go.mod` scaffolded and Ebitengine `v2.10.6` fetched | done |
+
+## Baseline (observed)
+
+- Target repo `/home/muadba/Documents/Code/simulations` started empty (no `.git`, no `go.mod`).
+- Installed toolchain: `go1.26.8` (`/usr/lib/go-1.26/VERSION`); module declares `go 1.25.0`.
+- Ebitengine `v2.10.6` downloaded with `go get`; dependencies `purego`, `gomobile`,
+  `hideconsole`, `x/sys`, `x/sync`.
+- No display is guaranteed in this environment; engine/module tests stay Ebitengine-free.
+
+## Out of scope (this plan)
+
+Audio, multiplayer/networking/cloud sync, mobile/console targets, CGo dialogs and OS file
+pickers, persisting full snapshots to disk, importing external datasets, user-authored
+formulas, and cross-architecture bit-identical guarantees.
+
+## Done (archive)
+
+- Planning session: target repo inspected, Ebitengine/Go decision and module scope resolved,
+  plan approved at `.kilo/plans/1796592448600-primer-studio-plan.md`.
+
+## Active (2026-12-06) — implementation
+
+Condensed phase order (each phase ends green):
+
+1. Harness bootstrap (this phase).
+2. Scaffold: module, Makefile, fonts/assets, theme, empty Ebitengine shell.
+3. Engine core: RNG, grid, world/agent, fixed clock, params, snapshots/history/branch + tests.
+4. Module interface + shared helpers + natural selection + math tests.
+5. Vertical slice: iso board, blobs, natural-selection HUD, sidebar params, population/trait/
+   scatter/formula charts, transport controls, inspector, timeline restore.
+6. Timeline/A-B/turbo, branch confirmation, scheduled changes.
+7. Hawk-Dove with exact matrix ESS and V/C reference lines.
+8. Altruism: predators, recognition modes, pedigree relatedness, green beards, Hamilton stats.
+9. Repeated PD: strategies, pairing, rounds, noise, memory, reproduction.
+10. RPS: well-mixed/spatial, payoff matrix, simplex chart, calibration.
+11. Market: distributions, pairing, policies, adaptive prices, equilibrium/DWL.
+12. Epidemic: SEIR, interventions, multi-community, R0/Rt.
+13. Sandbox: layer composition, validation, charts/formulas.
+14. Presets: ten presets, A/B variants, schedules, headless run tests.
+15. Storage/export: configs, telemetry CSV/JSON, native and WASM providers, import validation.
+16. WASM: make target, shell, server, MIME/focus/storage fixes.
+17. Hardening: 300-agent benchmark, FPS debug HUD, snapshot memory audit, no-stub audit,
+    full UAT, docs, final state appended to the six working documents.
+
+- Every module phase is complete only when math tests, presets, renderer visuals, inspector
+  fields, chart tab, formula lines, and parameters exist.
