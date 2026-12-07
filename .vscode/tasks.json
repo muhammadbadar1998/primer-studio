@@ -1,0 +1,10 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        { "label": "primer: build", "type": "shell", "command": "make build", "problemMatcher": [] },
+        { "label": "primer: run", "type": "shell", "command": "make run", "problemMatcher": [] },
+        { "label": "primer: test", "type": "shell", "command": "go test ./...", "problemMatcher": [] },
+        { "label": "primer: verify", "type": "shell", "command": "bash scripts/verify.sh", "problemMatcher": [] },
+        { "label": "primer: serve wasm", "type": "shell", "command": "make wasm && make serve", "problemMatcher": [] }
+    ]
+}
