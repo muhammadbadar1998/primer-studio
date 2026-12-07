@@ -72,3 +72,7 @@
   `kilo.jsonc` instructions plus `.kilo/WORKFLOW.md`. It is **not committed** because this
   worktree has no `.git` (`git rev-parse` fails). Awaiting explicit approval to initialize a Git
   repository; do not initialize silently.
+- [2026-12-07] [DONE] User approved Git initialization. Repository initialized on `main`, initial
+  snapshot committed as `9b7d507` (`chore(repo): initial Primer Studio snapshot`).
+  `.kilo/work/antislop.md` is tracked (`git ls-files` confirms); worktree clean. No remote is
+  configured, so nothing has been pushed.

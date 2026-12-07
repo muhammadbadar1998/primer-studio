@@ -104,5 +104,8 @@ Next: rebuild, verify, re-run UAT if a usable X display/window can be captured.
 - [2026-12-07] Fetched `.kilo/work/antislop.md`, added it to `kilo.jsonc` instructions and noted
   its UI-only scope in `.kilo/WORKFLOW.md`. Commit blocked: worktree is not a Git repository.
   Awaiting approval to initialize Git.
+- [2026-12-07] [DONE] User approved `git init`. Initial snapshot committed on `main` as `9b7d507`
+  (`chore(repo): initial Primer Studio snapshot`); antislop and all project files are tracked.
+  No remote configured; nothing pushed.
 
 
