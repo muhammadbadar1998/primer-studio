@@ -223,3 +223,45 @@ T2 and T3 changes run all six phases in order (T1 mechanical edits run Phases 1 
 - Append the final summary in `.kilo/work/PROGRESS.md` (and the other docs if applicable):
   what changed, UAT results, tier used, commit SHA, and Draft PR URL.
 - Report back.
+
+## Structured Logging
+
+Every boundary, state change, and handled error emits one structured log event. Debugging must not
+depend on reading source or replaying a session. "Everything" means every boundary and every
+failure, not every entity or frame.
+
+**Format**
+- Go: `log/slog` with `slog.NewJSONHandler` for the app and long-running runs. A text handler is
+  allowed for local tests. One JSON object per line, RFC3339 UTC timestamps.
+- Stable keys, never string-concatenated fields. Levels: DEBUG, INFO, WARN, ERROR.
+- The logger is built once in `cmd/`, passed explicitly, and never mutated after startup. No
+  logger call or package-global logger read inside the engine step or render loop.
+
+**Required fields**
+- `ts`, `level`, `msg`.
+- `component`: `main`, `engine`, `modules`, `render`, `ui`, `storage`.
+- `event`: stable snake_case name (`engine_start`, `module_load`, `render_sample`, `storage_write`).
+- Correlation: `run_id` and `seed` per run; `module` per module.
+- Context: `tick`, `step`, `ms`, `fps`, `tps`, `frames`, `bytes`.
+- `err` on WARN and ERROR. Never put the error text inside `msg`.
+
+**Coverage**
+- Startup and shutdown: version, window mode, renderer, module list, seed.
+- Module load and unload, with module id and duration.
+- Engine and render sampling: one event per sampling interval, not per tick or frame.
+- Storage: open, close, write, and read with duration and bytes.
+- UI actions: preset apply, reset, pause, resume, parameter changes.
+- Every handled error: log once at the handling site at ERROR or WARN, then return it.
+
+**Constraints**
+- Never log secrets, tokens, credentials, or raw user data.
+- No logger calls inside the engine step, per-entity loops, or per-frame render path. Log at
+  sampling boundaries. Logging must not change simulation results or frame timing.
+- Sample or aggregate high-frequency events instead of flooding the stream.
+- Loggers are injected, not global. Tests use a buffer-backed handler and never write to stderr.
+
+**Verification**
+- Tests assert `event` plus required fields for engine, module, render, storage, UI, and error paths.
+- The verification ledger records at least one structured startup and one sampling line.
+- A new module, render path, or storage action is not done until it emits its events and a test
+  asserts them.
