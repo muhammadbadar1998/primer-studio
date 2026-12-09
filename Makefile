@@ -3,7 +3,7 @@ BIN := bin/primer-studio
 WASM_DIR := web
 WASM := $(WASM_DIR)/primer-studio.wasm
 
-.PHONY: build run run-soft test race bench fmt vet wasm serve verify clean
+.PHONY: build run run-soft test race bench fmt vet progress wasm serve verify clean
 
 build:
 	CGO_ENABLED=0 $(GO) build -trimpath -o $(BIN) ./cmd/primer-studio
@@ -31,17 +31,21 @@ fmt:
 vet:
 	$(GO) vet ./...
 
-wasm:
+progress:
+	$(GO) run ./cmd/progress-gen -work .kilo/work -out $(WASM_DIR)/progress-data.json
+	test -s $(WASM_DIR)/progress-data.json
+
+wasm: progress
 	mkdir -p $(WASM_DIR)
 	GOOS=js GOARCH=wasm CGO_ENABLED=0 $(GO) build -trimpath -ldflags="-s -w" -o $(WASM) ./cmd/primer-studio
 	cp "$$($(GO) env GOROOT)/lib/wasm/wasm_exec.js" $(WASM_DIR)/wasm_exec.js
 	test -f $(WASM_DIR)/index.html
 
-serve:
+serve: progress
 	$(GO) run ./cmd/wasm-serve -addr 127.0.0.1:8080 -dir web
 
 verify:
 	bash scripts/verify.sh
 
 clean:
-	rm -rf bin $(WASM) $(WASM_DIR)/wasm_exec.js
+	rm -rf bin $(WASM) $(WASM_DIR)/wasm_exec.js $(WASM_DIR)/progress-data.json

@@ -117,3 +117,25 @@ ledger, UAT commands/states, tier, and out-of-scope list.
 
 Constraint: section 4 touches the user's display/browser and stays blocked until the user
 explicitly authorizes a graphical run.
+
+## Engineering progress page (2026-12-09)
+
+Tier: T2. Scope: publish the six append-only working documents as a read-only page at
+`web/progress.html`, modeled on the ALS tracker layout the user supplied.
+
+Deliverables:
+1. `internal/progress` renders the document subset (headings, lists, task items, tables, code,
+   links) and extracts milestones from `PROGRESS.md`. Done when `go test ./internal/progress`
+   passes and task counts ignore fenced code.
+2. `cmd/progress-gen` writes `web/progress-data.json` with canonical tab order, raw GitHub
+   links, and last-updated times. Done when the generator exits 0 and the JSON has six docs.
+3. `web/progress.html` shows the milestone card and six doc tabs with counts, updated time,
+   raw links, loading/empty/error states, and keyboard tabs. Done when the page loads over HTTP.
+4. `make progress` feeds `make wasm` and `make serve`; `scripts/verify.sh` regenerates the JSON.
+   Done when `bash scripts/verify.sh` and `bash scripts/verify-wasm.sh` pass.
+5. Docs updated: README link and the milestone source in `PROGRESS.md`.
+
+Verification ledger: see the 2026-12-09 entry in `PROGRESS.md`.
+
+Out of scope: editing documents from the browser, authentication, live GitHub API reads, and
+in-app Ebitengine navigation to the page.

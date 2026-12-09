@@ -55,7 +55,7 @@ func main() {
 		if *once {
 			stop.Do(func() {
 				go func() {
-					time.Sleep(150 * time.Millisecond)
+					time.Sleep(2 * time.Second)
 					os.Exit(0)
 				}()
 			})

@@ -16,10 +16,17 @@
   #status h1 { margin: 0; font-size: 22px; letter-spacing: 0.18em; font-weight: 700; }
   #status p { margin: 0; color: #5b6470; max-width: 40ch; text-align: center; }
   #status.error p { color: #b3341f; }
+  #status .progress-link {
+    color: #5b6470; font-size: 13px; text-decoration: underline; text-underline-offset: 3px;
+  }
+  #status .progress-link:hover { color: #22262b; }
+  #status a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
   .hidden { opacity: 0; pointer-events: none; }
   @media (prefers-color-scheme: dark) {
     html, body, #status { background: #121418; color: #e8eaed; }
     #status p { color: #a7b0ba; }
+    #status .progress-link { color: #a7b0ba; }
+    #status .progress-link:hover { color: #e8eaed; }
   }
 </style>
 </head>
@@ -27,6 +34,7 @@
 <div id="status">
   <h1>PRIMER STUDIO</h1>
   <p id="status-text">Loading the simulation engine…</p>
+  <a class="progress-link" href="progress.html">Engineering progress</a>
 </div>
 <script src="wasm_exec.js"></script>
 <script>

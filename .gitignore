@@ -5,9 +5,10 @@ bin/
 *.out
 coverage.out
 
-# Generated WASM artifacts (index.html is committed)
+# Generated WASM artifacts (index.html and the progress page are committed)
 web/primer-studio.wasm
 web/wasm_exec.js
+web/progress-data.json
 
 # Local exports and persisted configs
 exports/

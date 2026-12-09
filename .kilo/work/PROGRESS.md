@@ -155,4 +155,69 @@ BYOK and tool calls are clean again.
 - Next action: promote the audit to an approved T2 plan (deliverables, target files, ledger,
   UAT), then implement. Graphical items stay blocked until display authorization.
 
+## Milestones
+
+- [x] Harness bootstrap
+- [x] Deterministic simulation engine
+- [x] Simulation modules
+- [x] Rendering and analytics
+- [x] WebAssembly deployment
+- [ ] Rendering and runtime audit
+- [ ] Performance hardening
+
+Source for the Engineering progress page. Keep these checkboxes current with the work.
+
+## Engineering progress page: verification 2026-12-09
+
+Tier T2. Plan: the 2026-12-09 section in `PLAN.md`.
+
+Implemented:
+- `internal/progress` markdown-to-report renderer with checkbox counts and milestone extraction.
+- `cmd/progress-gen` JSON generator with git/mtime update stamps and structured logging.
+- `web/progress.html`, `web/progress.css`, `web/progress.js` with milestone card, six doc tabs,
+  loading/empty/error states, keyboard tabs, and raw-file links.
+- `make progress`; `make wasm` and `make serve` regenerate the data; `scripts/verify.sh` and
+  `scripts/verify-wasm.sh` cover the page.
+
+Observed:
+- `gofmt -l cmd internal` -> empty.
+- `go vet ./...` -> exit 0 (inside `scripts/verify.sh`).
+- `go test ./...` -> all packages pass; `internal/progress` runs 10 tests.
+- `bash scripts/verify.sh` -> `verify: ok` (native and WASM builds included).
+- `go run ./cmd/progress-gen -work .kilo/work -out web/progress-data.json` -> 50,165 bytes,
+  6 docs, 7 milestones (5 DONE, 2 OPEN).
+- Served `web/` at 127.0.0.1:8091 and 127.0.0.1:8093: `/progress.html` -> 200
+  `text/html; charset=utf-8`; `/progress-data.json` -> 200 `application/json`; WASM -> 200
+  `application/wasm` with the `\0asm` magic header.
+- jsdom click-through: 6 tabs, 7 milestones, default PLAN, PROGRESS counts "5 of 7 checkboxes",
+  raw link ends `/PROGRESS.md`, ArrowRight/End keyboard selection, Refresh refetch, loading,
+  empty, and error states with Retry.
+- Mutation proof: removing HTML escaping in `renderInline` made
+  `TestRenderMarkdownEscapesHTMLAndRejectsUnsafeLinks` fail; restoring made it pass.
+- Contrast: lowest text pair 5.50:1 (loading-overlay link on light), dark-page pairs 7.06:1 or
+  higher; WCAG AA pass.
+- `node --check web/progress.js` -> exit 0.
+
+Not run:
+- Visual browser and mobile-breakpoint click-through: no browser/display in this sandbox; the
+  page was exercised through jsdom and HTTP only.
+- `make progress`, `make wasm`, and `bash scripts/verify-wasm.sh` as written: `make` and
+  `python3` are not installed in this sandbox. The equivalent generator, native/WASM builds,
+  MIME, and JSON checks ran directly; `scripts/verify.sh` passed.
+- In-app Ebitengine navigation to the page: out of scope; the page is a separate web route at
+  `web/progress.html`.
+- [2026-12-09] [CORRECTION] After this verification entry was appended, the generator output is
+  54,344 bytes; docs 6, milestones 7, PROGRESS tasks 5/7. The final `bash scripts/verify.sh` run
+  after the UI and server tweaks still reports `verify: ok`.
+
+## Engineering progress page: handoff 2026-12-09
+
+- Commit `cca974d` (`feat(ui): add engineering progress page`) on `kilo/cheerful-bay-1ak`.
+- Pushed to `origin`; Draft PR #1: https://github.com/muhammadbadar1998/primer-studio/pull/1
+- Final `bash scripts/verify.sh` -> `verify: ok`; generator 6 docs, 7 milestones, 54,684 bytes.
+- Visual browser and mobile UAT un-run (no browser/display); jsdom click-through and HTTP checks
+  passed.
+- `make` and `python3` are absent in this sandbox, so `make progress`, `make wasm`, and
+  `scripts/verify-wasm.sh` as written were not run; the equivalent commands passed.
+
 
