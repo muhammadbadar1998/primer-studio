@@ -1,0 +1,36 @@
+name: Tests
+
+on:
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: 'stable'
+          cache-dependency-path: go.sum
+
+      - name: Format, vet, test, and build
+        run: bash scripts/verify.sh
+
+      - name: Verify WASM shell and progress page
+        run: |
+          make wasm
+          bash scripts/verify-wasm.sh
