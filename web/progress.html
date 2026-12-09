@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Primer Studio · Engineering progress</title>
+<link rel="stylesheet" href="progress.css">
+<script src="progress.js" defer></script>
+</head>
+<body>
+<header class="site-header wrap">
+  <h1 class="brand">Primer Studio</h1>
+  <p class="tagline">Deterministic simulation laboratory</p>
+  <nav class="site-nav" aria-label="Primary">
+    <a href="index.html">Live simulation</a>
+    <a href="progress.html" aria-current="page">Engineering progress</a>
+  </nav>
+</header>
+
+<main class="wrap">
+  <section class="card milestones" aria-labelledby="milestones-title">
+    <div class="card-head">
+      <div>
+        <h2 id="milestones-title">Milestones</h2>
+        <p class="card-sub">Status from <code>PROGRESS.md</code></p>
+      </div>
+      <button type="button" id="refresh" class="button">Refresh</button>
+    </div>
+    <ul id="milestone-list" class="milestone-list"></ul>
+    <p id="milestone-empty" class="state" hidden>No milestones published yet.</p>
+  </section>
+
+  <section class="card docs" id="docs" aria-label="Engineering documents">
+    <div class="tabs" id="tabs" role="tablist" aria-label="Engineering documents"></div>
+    <div class="doc-meta">
+      <span id="doc-counts"></span>
+      <span id="meta-sep" class="meta-sep" aria-hidden="true" hidden>·</span>
+      <span id="doc-updated"></span>
+      <a id="doc-raw" class="raw-link" href="#" target="_blank" rel="noopener noreferrer" hidden>Open raw<span class="sr-only"> document</span></a>
+    </div>
+    <div id="doc-panel" class="doc" role="tabpanel" tabindex="0">
+      <p class="state" role="status">Loading engineering documents…</p>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer wrap">Primer Studio · Engineering progress</footer>
+<noscript>
+  <p class="noscript wrap">This page needs JavaScript to render the working documents.</p>
+</noscript>
+</body>
+</html>

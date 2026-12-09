@@ -20,3 +20,10 @@
   and shared by presets, scenario import, and the timeline.
 - `presets.Preset` — one typed configuration entry with A/B variants and schedules.
 - `storage.Scenario` — one schema-versioned config used by save, load, and import validation.
+
+## Engineering progress page (2026-12-09)
+
+- `internal/progress` — pure markdown-to-report boundary; no filesystem, Ebitengine, or HTTP.
+- `web/progress-data.json` — generated contract between `cmd/progress-gen` and the static page:
+  canonical document order, rendered HTML, checkbox counts, update timestamps, raw links, and
+  the milestone list from `PROGRESS.md`.

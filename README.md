@@ -29,13 +29,23 @@ make build          # bin/primer-studio
 make run            # go run ./cmd/primer-studio
 make run-soft       # software-EGL fallback (llvmpipe) for hosts where EGL crashes
 make test           # go test ./...
-make wasm           # web/primer-studio.wasm + web/wasm_exec.js
+make progress       # web/progress-data.json from .kilo/work/*.md
+make wasm           # web/primer-studio.wasm + web/wasm_exec.js + progress data
 make serve          # http://127.0.0.1:8080
 bash scripts/verify.sh
 ```
 
 For the web target, `make wasm` must be followed by `make serve`; browsers cannot fetch the
 module from `file://`.
+
+## Engineering progress
+
+`make progress` publishes the six append-only `.kilo/work` documents as
+`web/progress-data.json`. With `make serve`, open
+[http://127.0.0.1:8080/progress.html](http://127.0.0.1:8080/progress.html) for the milestone
+card and the PLAN, PROGRESS, ISSUES, OPTIMIZATIONS, SIMPLIFICATIONS, and ABSTRACTIONS tabs.
+`make wasm` regenerates the data automatically. The page is read-only; each tab links to its
+raw file on GitHub.
 
 ## Controls
 
