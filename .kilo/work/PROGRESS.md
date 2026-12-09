@@ -219,5 +219,7 @@ Not run:
   passed.
 - `make` and `python3` are absent in this sandbox, so `make progress`, `make wasm`, and
   `scripts/verify-wasm.sh` as written were not run; the equivalent commands passed.
+- [2026-12-09] Added a persistent "Engineering progress" link to the live web shell. It stays
+  on the PR branch until the draft is merged and GitHub Pages deploys `main`.
 
 
