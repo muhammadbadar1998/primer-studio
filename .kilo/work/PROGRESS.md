@@ -221,5 +221,9 @@ Not run:
   `scripts/verify-wasm.sh` as written were not run; the equivalent commands passed.
 - [2026-12-09] Added a persistent "Engineering progress" link to the live web shell. It stays
   on the PR branch until the draft is merged and GitHub Pages deploys `main`.
+- [2026-12-09] Removed the top-center HTML overlay that covered the Day and Reset controls. The
+  web build now uses a Progress button in the sidebar footer, plus P in the collapsed rail.
+- [2026-12-09] Added `.github/workflows/test.yml` for pull requests and `workflow_call`, and
+  made the Pages deploy wait for it before publishing.
 
 

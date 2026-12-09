@@ -21,18 +21,6 @@
   }
   #status .progress-link:hover { color: #22262b; }
   #status a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
-  .app-link {
-    position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 5;
-    padding: 4px 10px; border: 1px solid #2b3644; border-radius: 6px;
-    background: rgba(13, 17, 23, 0.82); color: #9aa7b4;
-    font: 600 11px/1.4 system-ui, -apple-system, "Noto Sans", sans-serif;
-    letter-spacing: 0.04em; text-decoration: none; cursor: pointer;
-  }
-  .app-link:hover { color: #e6edf3; border-color: #9aa7b4; }
-  .app-link:focus-visible { outline: 2px solid #5eead4; outline-offset: 2px; }
-  @media (max-width: 720px) {
-    .app-link { top: auto; bottom: 12px; left: 12px; transform: none; }
-  }
   .hidden { opacity: 0; pointer-events: none; }
   @media (prefers-color-scheme: dark) {
     html, body, #status { background: #121418; color: #e8eaed; }
@@ -48,7 +36,6 @@
   <p id="status-text">Loading the simulation engine…</p>
   <a class="progress-link" href="progress.html">Engineering progress</a>
 </div>
-<a class="app-link" href="progress.html">Engineering progress</a>
 <script src="wasm_exec.js"></script>
 <script>
 (async () => {

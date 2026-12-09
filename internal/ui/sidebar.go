@@ -40,6 +40,15 @@ func (a *App) drawSidebar(dst *ebiten.Image) {
 				a.sidebarCollapsed = false
 			}
 		}
+		if progressLinkAvailable() {
+			rect := image.Rect(r.Min.X+6, r.Max.Y-34, r.Max.X-6, r.Max.Y-8)
+			if a.tk.button(dst, "sb-progress-rail", rect, "P", buttonGhost) {
+				openProgressPage()
+			}
+			if a.tk.hover(rect) {
+				a.tk.noteTooltip("Engineering progress")
+			}
+		}
 		return
 	}
 
@@ -102,8 +111,22 @@ func (a *App) drawSidebar(dst *ebiten.Image) {
 		render.FillRoundRect(dst, trackX, float32(thumbY), 3, float32(thumbH), 1.5, render.WithAlpha(a.th.Muted, 0xC0))
 	}
 	render.FillRoundRect(dst, float32(r.Min.X)+1, float32(r.Max.Y)-26, float32(r.Dx())-2, 25, 0, render.WithAlpha(a.th.Panel, 0xE0))
+	statusW := float64(r.Dx()) - 20
+	if progressLinkAvailable() {
+		progRect := image.Rect(int(r.Max.X)-86, int(r.Max.Y)-26, int(r.Max.X)-8, int(r.Max.Y)-4)
+		if a.tk.button(dst, "sb-progress", progRect, "Progress", buttonGhost) {
+			openProgressPage()
+		}
+		if a.tk.hover(progRect) {
+			a.tk.noteTooltip("Open the engineering progress page.")
+		}
+		statusW = float64(progRect.Min.X-r.Min.X) - 10
+	}
+	if statusW < 20 {
+		statusW = 20
+	}
 	status := a.configSummary()
-	a.tk.txt.Draw(dst, a.tk.txt.Truncate(status, float64(r.Dx())-20, 9, false, false), float64(r.Min.X)+10, float64(r.Max.Y)-19, 9, a.th.Muted, false, false)
+	a.tk.txt.Draw(dst, a.tk.txt.Truncate(status, statusW, 9, false, false), float64(r.Min.X)+10, float64(r.Max.Y)-19, 9, a.th.Muted, false, false)
 }
 
 func (a *App) sidebarItems(s *side, x, width float64) []sidebarItem {

@@ -45,7 +45,14 @@ module from `file://`.
 [http://127.0.0.1:8080/progress.html](http://127.0.0.1:8080/progress.html) for the milestone
 card and the PLAN, PROGRESS, ISSUES, OPTIMIZATIONS, SIMPLIFICATIONS, and ABSTRACTIONS tabs.
 `make wasm` regenerates the data automatically. The page is read-only; each tab links to its
-raw file on GitHub.
+raw file on GitHub. On the web build, the sidebar footer has a Progress button that opens the
+page, and the collapsed rail has a P button.
+
+## Continuous integration
+
+`.github/workflows/test.yml` runs `bash scripts/verify.sh`, then `make wasm` and
+`bash scripts/verify-wasm.sh` on pull requests. The Pages deploy workflow calls the same test
+workflow and waits for it before publishing.
 
 ## Controls
 
