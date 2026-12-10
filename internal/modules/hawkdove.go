@@ -64,7 +64,7 @@ func (m *HawkDove) Init(w *engine.World) {
 	share := engine.Float(p, "initial_hawk_share", 0.5)
 	energy := engine.Float(p, "starting_energy", 100)
 	for i := 0; i < n; i++ {
-		x, y := PerimeterPoint(w.Bounds, 22, i, n, w.RNG)
+		x, y := BoardGridPoint(w.Bounds, 60, i, n, w.RNG)
 		strategy := 1
 		if w.RNG.Float64() < share {
 			strategy = 0

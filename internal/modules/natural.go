@@ -102,10 +102,9 @@ func (m *Natural) Init(w *engine.World) {
 	maxSize := engine.Float(p, "max_size", 2.0)
 	minSense := engine.Float(p, "min_sense", 20)
 	maxSense := engine.Float(p, "max_sense", 140)
-	inset := math.Min(engine.Float(p, "home_band", 45)*0.5, 22)
 	cx, cy := w.Bounds/2, w.Bounds/2
 	for i := 0; i < n; i++ {
-		x, y := PerimeterPoint(w.Bounds, inset, i, n, w.RNG)
+		x, y := BoardGridPoint(w.Bounds, 60, i, n, w.RNG)
 		a := engine.Agent{
 			X:          x,
 			Y:          y,

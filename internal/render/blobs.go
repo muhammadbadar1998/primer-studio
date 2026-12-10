@@ -57,6 +57,8 @@ type Arena struct {
 	sepOrig    []screenPt
 	sepHead    [sepBuckets]int
 	sepNext    []int
+	sepDX      []float32
+	sepDY      []float32
 	newbornSet map[int]struct{}
 }
 
@@ -195,14 +197,15 @@ func (a *Arena) DrawSpotlightRing(dst *ebiten.Image, th *Theme, primaryID, partn
 
 func walkBob(tick, id int, vx, vy, radius float64) (lift, frac float64) {
 	speed := math.Hypot(vx, vy)
-	if speed < 0.12 || radius <= 0 {
+	if speed < 0.35 || radius <= 0 {
 		return 0, 0
 	}
-	amp := clamp((speed-0.12)/1.5, 0, 1)
-	phase := float64(tick)*0.34 + float64(id)*1.61803398875
-	wave := math.Abs(math.Sin(phase))
+	amp := clamp((speed-0.35)/1.4, 0, 1)
+	phase := float64(tick)*0.11 + float64(id)*1.61803398875
+	s := math.Sin(phase)
+	wave := s * s
 	frac = wave * amp
-	lift = radius * 0.16 * frac
+	lift = radius * 0.10 * frac
 	return lift, frac
 }
 
@@ -225,6 +228,16 @@ func (a *Arena) separateDrawAgents(order []drawAgent, zoom float64) {
 	} else {
 		a.sepNext = a.sepNext[:n]
 	}
+	if cap(a.sepDX) < n {
+		a.sepDX = make([]float32, n)
+	} else {
+		a.sepDX = a.sepDX[:n]
+	}
+	if cap(a.sepDY) < n {
+		a.sepDY = make([]float32, n)
+	} else {
+		a.sepDY = a.sepDY[:n]
+	}
 	maxR := float32(0)
 	for i := 0; i < n; i++ {
 		a.sepOrig[i] = screenPt{x: order[i].sx, y: order[i].sy}
@@ -238,6 +251,8 @@ func (a *Arena) separateDrawAgents(order []drawAgent, zoom float64) {
 			a.sepHead[b] = -1
 		}
 		for i := 0; i < n; i++ {
+			a.sepDX[i] = 0
+			a.sepDY[i] = 0
 			gx := int(math.Floor(float64(order[i].sx / cell)))
 			gy := int(math.Floor(float64(order[i].sy / cell)))
 			b := sepBucket(gx, gy)
@@ -284,28 +299,39 @@ func (a *Arena) separateDrawAgents(order []drawAgent, zoom float64) {
 							if order[j].a != nil {
 								idB = order[j].a.ID
 							}
-							h := (idA*73856093 ^ idB*19349663) & 0xFFFF
+							lo, hi := idA, idB
+							sign := float32(1)
+							if lo > hi {
+								lo, hi = hi, lo
+								sign = -1
+							}
+							h := (lo*73856093 ^ hi*19349663) & 0xFFFF
 							ang := float64(h) * (2 * math.Pi / 65536.0)
-							nx = float32(math.Cos(ang))
-							ny = float32(math.Sin(ang) * 0.72)
+							nx = sign * float32(math.Cos(ang))
+							ny = sign * float32(math.Sin(ang)*0.72)
 							dist = 0
 						} else {
 							dist = float32(math.Sqrt(float64(d2)))
 							nx = dx / dist
 							ny = dy / dist
 						}
-						push := (minDist - dist) * 0.44
+						push := (minDist - dist) * 0.30
 						px := nx * push
 						py := ny * push * 0.82
-						order[i].sx -= px
-						order[i].sy -= py
-						order[j].sx += px
-						order[j].sy += py
+						a.sepDX[i] -= px
+						a.sepDY[i] -= py
+						a.sepDX[j] += px
+						a.sepDY[j] += py
 					}
 				}
 			}
 		}
 		for i := 0; i < n; i++ {
+			maxStep := order[i].radius * 0.85
+			dx := float32(clamp(float64(a.sepDX[i]), -float64(maxStep), float64(maxStep)))
+			dy := float32(clamp(float64(a.sepDY[i]), -float64(maxStep), float64(maxStep)))
+			order[i].sx += dx
+			order[i].sy += dy
 			maxDisp := float32(math.Max(float64(order[i].radius)*2.6, 20.0*zoom))
 			ox := order[i].sx - a.sepOrig[i].x
 			oy := order[i].sy - a.sepOrig[i].y
@@ -355,7 +381,8 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 			}
 		}
 	}
-	tickJump := a.lastTick != 0 && (w.Tick < a.lastTick || w.Tick-a.lastTick > 10)
+	tickDelta := w.Tick - a.lastTick
+	tickJump := a.lastTick != 0 && (tickDelta < 0 || tickDelta > 10)
 	if cam != a.lastCam || tickJump {
 		alpha = 1
 	}
@@ -389,8 +416,9 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 			visual: m.Visual(w, agent),
 		})
 	}
-	sort.Slice(order, func(i, j int) bool { return lessAgent(order[i], order[j]) })
+	sort.Slice(order, func(i, j int) bool { return order[i].a.ID < order[j].a.ID })
 	a.separateDrawAgents(order, cam.Zoom)
+	allowBob := tickDelta > 0 && tickDelta <= 2
 	for i := range order {
 		da := &order[i]
 		agent := da.a
@@ -410,7 +438,10 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 		if spawnAge < 0.5 {
 			da.radius *= float32(0.45 + 1.1*spawnAge)
 		}
-		lift, frac := walkBob(w.Tick, agent.ID, agent.VX, agent.VY, float64(da.radius))
+		var lift, frac float64
+		if allowBob {
+			lift, frac = walkBob(w.Tick, agent.ID, agent.VX, agent.VY, float64(da.radius))
+		}
 		da.sx = px
 		da.sy = py
 		da.bobY = float32(lift)
