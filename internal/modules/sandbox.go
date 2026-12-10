@@ -282,6 +282,10 @@ func (m *Sandbox) mutateSocial(a *engine.Agent, rng *engine.RNG) {
 }
 
 func (m *Sandbox) infectSIR(w *engine.World, a *engine.Agent, tick int) {
+	m.infectSIRFrom(w, nil, a, tick)
+}
+
+func (m *Sandbox) infectSIRFrom(w *engine.World, from, a *engine.Agent, tick int) {
 	if !a.Alive || a.InfectionState != StateS {
 		return
 	}
@@ -295,6 +299,21 @@ func (m *Sandbox) infectSIR(w *engine.World, a *engine.Agent, tick int) {
 		a.InfectiousUntil = tick + engine.Int(m.params, "sir_infectious_days", 7)*w.TicksPerDay
 	}
 	a.PushLog(engine.LogEntry{Tick: int32(tick), Kind: engine.LogInfected, Other: int32(a.ID)})
+	if from != nil {
+		w.AddRichEvent(engine.Event{
+			Kind:     engine.EventInfected,
+			Outcome:  engine.OutcomeInfect,
+			X:        from.X,
+			Y:        from.Y,
+			X2:       a.X,
+			Y2:       a.Y,
+			HasLink:  true,
+			Value:    1,
+			TargetID: a.ID,
+		})
+	} else {
+		w.AddEvent(engine.EventInfected, a.X, a.Y, 1, a.ID)
+	}
 	m.sirCumulative++
 }
 
@@ -357,7 +376,7 @@ func (m *Sandbox) sirStep(w *engine.World) {
 				continue
 			}
 			if w.RNG.Float64() < perTick {
-				m.infectSIR(w, b, w.Tick)
+				m.infectSIRFrom(w, a, b, w.Tick)
 			}
 		}
 	}

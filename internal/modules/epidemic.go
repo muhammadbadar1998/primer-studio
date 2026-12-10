@@ -159,6 +159,10 @@ func (m *Epidemic) BeginDay(w *engine.World) {
 }
 
 func (m *Epidemic) infect(w *engine.World, a *engine.Agent, tick int) {
+	m.infectFrom(w, nil, a, tick)
+}
+
+func (m *Epidemic) infectFrom(w *engine.World, from, a *engine.Agent, tick int) {
 	p := m.params
 	if a.InfectionState != StateS || !a.Alive {
 		return
@@ -167,7 +171,21 @@ func (m *Epidemic) infect(w *engine.World, a *engine.Agent, tick int) {
 	a.Symptomatic = !asymp
 	a.InfectedTick = tick
 	a.PushLog(engine.LogEntry{Tick: int32(tick), Kind: engine.LogInfected, Other: int32(a.ID)})
-	w.AddEvent(engine.EventInfected, a.X, a.Y, 1, a.ID)
+	if from != nil {
+		w.AddRichEvent(engine.Event{
+			Kind:     engine.EventInfected,
+			Outcome:  engine.OutcomeInfect,
+			X:        from.X,
+			Y:        from.Y,
+			X2:       a.X,
+			Y2:       a.Y,
+			HasLink:  true,
+			Value:    1,
+			TargetID: a.ID,
+		})
+	} else {
+		w.AddEvent(engine.EventInfected, a.X, a.Y, 1, a.ID)
+	}
 	m.cumulative++
 	incubation := engine.Int(p, "incubation_days", 0)
 	if incubation > 0 {
@@ -258,7 +276,7 @@ func (m *Epidemic) Step(w *engine.World) {
 				continue
 			}
 			if w.RNG.Float64() < perTick {
-				m.infect(w, b, w.Tick)
+				m.infectFrom(w, a, b, w.Tick)
 			}
 		}
 	}

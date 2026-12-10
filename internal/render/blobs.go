@@ -36,8 +36,11 @@ type Arena struct {
 	halo  vector.Path
 	acc   [6]bool
 
-	rings    [ringSlots]vector.Path
-	ringUsed [ringSlots]bool
+	rings     [ringSlots]vector.Path
+	ringUsed  [ringSlots]bool
+	foodPips  vector.Path
+	hasPips   bool
+	asympRing []drawAgent
 
 	smooth      map[int]smoothPos
 	smoothFrame int
@@ -157,7 +160,10 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 	}
 
 	// Pass 2: blob bodies + accumulate accessories and status rings.
-	isNatural := m.ID() == engine.ModuleNatural
+	modID := m.ID()
+	isNatural := modID == engine.ModuleNatural
+	isNaturalFood := modID == engine.ModuleNatural || modID == engine.ModuleSandbox
+	isEpidemic := modID == engine.ModuleEpidemic
 	a.resetEffects()
 	for i := range order {
 		da := &order[i]
@@ -191,21 +197,36 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 		dst.DrawImage(a.spriteSubs[role], &a.op)
 
 		a.appendAccessory(da, cx, cy, r)
+		if isNaturalFood && da.a.Food >= 1 {
+			pipR := float32(clamp(float64(r)*0.24, 1.8, 3.8))
+			py := cy + r*0.56
+			if da.a.Food >= 2 {
+				appendCircle(&a.foodPips, cx-pipR*1.25, py, pipR)
+				appendCircle(&a.foodPips, cx+pipR*1.25, py, pipR)
+			} else {
+				appendCircle(&a.foodPips, cx, py, pipR)
+			}
+			a.hasPips = true
+		}
 
 		ring := da.visual.Ring
 		if da.a.ID == selectedID {
 			ring = engine.RingSelected
 		}
 		if ring != engine.RingNone && ring != engine.RingSelected {
-			idx := int(ring)
-			if idx > 0 && idx < ringSlots {
-				appendCircle(&a.rings[idx], da.sx, da.sy, r+2.4)
-				a.ringUsed[idx] = true
+			if isEpidemic && da.a.InfectionState == 2 && !da.a.Symptomatic && !da.a.Quarantined {
+				a.asympRing = append(a.asympRing, *da)
+			} else {
+				idx := int(ring)
+				if idx > 0 && idx < ringSlots {
+					appendCircle(&a.rings[idx], da.sx, da.sy, r+2.4)
+					a.ringUsed[idx] = true
+				}
 			}
 		}
 	}
 
-	// Pass 3: batched accessories and status rings.
+	// Pass 3: batched accessories, food pips, and status rings.
 	if a.acc[engine.AccessoryCrest] {
 		vector.FillPath(dst, &a.crest, nil, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(th.Role(engine.RoleAlert))})
 	}
@@ -221,11 +242,20 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 	if a.acc[engine.AccessoryHalo] {
 		vector.StrokePath(dst, &a.halo, &vector.StrokeOptions{Width: 2}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(th.Role(engine.RoleYellow))})
 	}
+	if a.hasPips {
+		pipClr := th.Role(engine.RoleTertiary)
+		vector.FillPath(dst, &a.foodPips, nil, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(pipClr)})
+		vector.StrokePath(dst, &a.foodPips, &vector.StrokeOptions{Width: 0.8}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(shade(pipClr, 0.55))})
+	}
 	for idx := 1; idx < ringSlots; idx++ {
 		if !a.ringUsed[idx] {
 			continue
 		}
 		vector.StrokePath(dst, &a.rings[idx], &vector.StrokeOptions{Width: 1.6, LineJoin: vector.LineJoinRound}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(ringColor(th, engine.StatusRing(idx)))})
+	}
+	for i := range a.asympRing {
+		da := &a.asympRing[i]
+		DashedCircle(dst, da.sx, da.sy, da.radius+2.6, 1.6, th.Role(engine.RoleAlert), 10)
 	}
 
 	// Pass 4: selection/hover rings, isometric sense ellipse, and floating label.
@@ -365,6 +395,9 @@ func (a *Arena) resetEffects() {
 	a.crown.Reset()
 	a.horns.Reset()
 	a.halo.Reset()
+	a.foodPips.Reset()
+	a.hasPips = false
+	a.asympRing = a.asympRing[:0]
 	for i := range a.acc {
 		a.acc[i] = false
 	}
@@ -450,13 +483,51 @@ func lessAgent(a, b drawAgent) bool {
 	return a.a.ID < b.a.ID
 }
 
-// DrawEvents renders a small set of floating badges for recent world events.
-// Routine food events are only shown for the selected or hovered agent.
-func DrawEvents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, w *engine.World, selectedID, hoverID int) {
-	const limit = 6
-	var buf [limit]int
-	chosen := buf[:0]
-	for i := len(w.Events) - 1; i >= 0 && len(chosen) < limit; i-- {
+// WorldBadgeLimit returns the maximum number of ambient world event badges to
+// render at the given simulation speed multiplier.
+func WorldBadgeLimit(speed float64) int {
+	switch {
+	case speed <= 1.0:
+		return 6
+	case speed <= 2.0:
+		return 3
+	default:
+		return 0
+	}
+}
+
+// IsAmbientEvent reports whether an event is informative enough to display as an
+// ambient floating badge when not hovered or selected.
+func IsAmbientEvent(e engine.Event) bool {
+	switch e.Kind {
+	case engine.EventContest, engine.EventTrade, engine.EventCall, engine.EventFled,
+		engine.EventMutated, engine.EventReproduced, engine.EventInfected, engine.EventRecovered:
+		return true
+	default:
+		return false
+	}
+}
+
+func badgesOverlap(a, b image.Rectangle) bool {
+	const margin = 4
+	padded := image.Rect(a.Min.X-margin, a.Min.Y-margin, a.Max.X+margin, a.Max.Y+margin)
+	return padded.Overlaps(b)
+}
+
+// DrawEvents renders floating badges for selected/hovered agent events plus
+// speed-throttled, non-overlapping ambient world events.
+func DrawEvents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, w *engine.World, selectedID, hoverID int, speed float64, showWorldBadges bool) {
+	type badgePick struct {
+		idx      int
+		priority bool
+	}
+	var picks [10]badgePick
+	chosen := picks[:0]
+	var used [10]int
+	usedLen := 0
+
+	// Pass A: selected or hovered agent events (up to 4).
+	for i := len(w.Events) - 1; i >= 0 && len(chosen) < 4; i-- {
 		e := &w.Events[i]
 		selectedMatch := selectedID > 0 && e.TargetID == selectedID
 		hoverMatch := hoverID > 0 && e.TargetID == hoverID
@@ -466,35 +537,92 @@ func DrawEvents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, w *engine.W
 		if EventLabel(*e) == "" {
 			continue
 		}
-		chosen = append(chosen, i)
+		chosen = append(chosen, badgePick{idx: i, priority: true})
+		used[usedLen] = i
+		usedLen++
 	}
-	for j := len(chosen) - 1; j >= 0; j-- {
-		e := &w.Events[chosen[j]]
+
+	// Pass B: ambient world events throttled by speed.
+	ambientCap := 0
+	if showWorldBadges {
+		ambientCap = WorldBadgeLimit(speed)
+	}
+	ambientAdded := 0
+	for i := len(w.Events) - 1; i >= 0 && ambientAdded < ambientCap; i-- {
+		e := &w.Events[i]
+		if !IsAmbientEvent(*e) || EventLabel(*e) == "" {
+			continue
+		}
+		dup := false
+		for k := 0; k < usedLen; k++ {
+			if used[k] == i {
+				dup = true
+				break
+			}
+		}
+		if dup {
+			continue
+		}
+		chosen = append(chosen, badgePick{idx: i, priority: false})
+		ambientAdded++
+	}
+
+	var placedBuf [10]image.Rectangle
+	placed := placedBuf[:0]
+	for j := 0; j < len(chosen); j++ {
+		pick := chosen[j]
+		e := &w.Events[pick.idx]
 		label := EventLabel(*e)
 		if label == "" {
 			continue
+		}
+		ttl := e.TTL
+		if ttl <= 0 {
+			ttl = 60
 		}
 		age := w.Tick - e.StartTick
 		if age < 0 {
 			age = 0
 		}
-		fade := 1 - float64(age)/float64(e.TTL)
+		fade := 1 - float64(age)/float64(ttl)
 		if fade <= 0 {
 			continue
 		}
-		sx, sy := cam.WorldToScreen(e.X, e.Y)
+		wx, wy := e.X, e.Y
+		if e.HasLink {
+			if e.Outcome == engine.OutcomeInfect {
+				wx, wy = e.X2, e.Y2
+			} else {
+				wx, wy = (e.X+e.X2)/2, (e.Y+e.Y2)/2
+			}
+		}
+		sx, sy := cam.WorldToScreen(wx, wy)
 		sy -= float64(age) * BadgeRise
-		clr := eventColor(th, e.Kind)
+		clr := eventColor(th, *e)
 		size := 10.0
 		tw, _ := txt.Measure(label, size, true, false)
 		pillW := float32(tw) + 12
 		pillH := float32(17)
 		px := float32(sx) - pillW/2
 		py := float32(sy) - 26
-		bg := WithAlpha(th.Panel, uint8(0xD0*fade))
+		pillRect := image.Rect(int(px), int(py), int(px+pillW), int(py+pillH))
+		if !pick.priority {
+			collides := false
+			for k := range placed {
+				if badgesOverlap(placed[k], pillRect) {
+					collides = true
+					break
+				}
+			}
+			if collides {
+				continue
+			}
+		}
+		placed = append(placed, pillRect)
+		bg := WithAlpha(th.Panel, uint8(0xD8*fade))
 		fg := WithAlpha(clr, uint8(0xFF*fade))
 		FillRoundRect(dst, px, py, pillW, pillH, 7, bg)
-		StrokeRoundRect(dst, px, py, pillW, pillH, 7, 1, WithAlpha(clr, uint8(0x90*fade)))
+		StrokeRoundRect(dst, px, py, pillW, pillH, 7, 1, WithAlpha(clr, uint8(0x98*fade)))
 		txt.DrawCentered(dst, label, float64(px)+float64(pillW)/2, float64(py)+3, size, fg, true, false)
 	}
 }

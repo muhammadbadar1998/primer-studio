@@ -1,6 +1,7 @@
 package render
 
 import (
+	"image"
 	"math"
 	"testing"
 
@@ -73,5 +74,66 @@ func TestTextFaceCaching(t *testing.T) {
 	fBig := txt.face(14, false, false)
 	if fBold == f1 || fMono == f1 || fBig == f1 {
 		t.Fatal("distinct face keys returned the same cached face pointer")
+	}
+}
+
+func TestWorldBadgeLimitAndAmbientFilter(t *testing.T) {
+	if got := WorldBadgeLimit(0.5); got != 6 {
+		t.Fatalf("WorldBadgeLimit(0.5) = %d, want 6", got)
+	}
+	if got := WorldBadgeLimit(1.0); got != 6 {
+		t.Fatalf("WorldBadgeLimit(1.0) = %d, want 6", got)
+	}
+	if got := WorldBadgeLimit(2.0); got != 3 {
+		t.Fatalf("WorldBadgeLimit(2.0) = %d, want 3", got)
+	}
+	if got := WorldBadgeLimit(5.0); got != 0 {
+		t.Fatalf("WorldBadgeLimit(5.0) = %d, want 0", got)
+	}
+	if got := WorldBadgeLimit(20.0); got != 0 {
+		t.Fatalf("WorldBadgeLimit(20.0) = %d, want 0", got)
+	}
+
+	for _, kind := range []engine.EventKind{engine.EventFood, engine.EventDied, engine.EventWarned} {
+		if IsAmbientEvent(engine.Event{Kind: kind}) {
+			t.Fatalf("IsAmbientEvent(%v) = true, want false", kind)
+		}
+	}
+	for _, kind := range []engine.EventKind{engine.EventContest, engine.EventTrade, engine.EventCall, engine.EventInfected, engine.EventReproduced, engine.EventMutated} {
+		if !IsAmbientEvent(engine.Event{Kind: kind}) {
+			t.Fatalf("IsAmbientEvent(%v) = false, want true", kind)
+		}
+	}
+}
+
+func TestEventLabelOutcomesAndBadgeOverlap(t *testing.T) {
+	cases := []struct {
+		ev   engine.Event
+		want string
+	}{
+		{engine.Event{Outcome: engine.OutcomeFight}, "H×H Fight"},
+		{engine.Event{Outcome: engine.OutcomeSteal}, "Hawk Steals"},
+		{engine.Event{Outcome: engine.OutcomeShare, Value: 1}, "Share +1"},
+		{engine.Event{Outcome: engine.OutcomeCoopMutual}, "C/C Coop"},
+		{engine.Event{Outcome: engine.OutcomeCoopBetrayed}, "C/D Betray"},
+		{engine.Event{Outcome: engine.OutcomeDefectMutual}, "D/D Defect"},
+		{engine.Event{Outcome: engine.OutcomeTradeDeal, Value: 25}, "$25"},
+		{engine.Event{Outcome: engine.OutcomeNoDeal}, "No deal"},
+		{engine.Event{Outcome: engine.OutcomeAlarmCall}, "Alarm!"},
+	}
+	for _, tc := range cases {
+		if got := EventLabel(tc.ev); got != tc.want {
+			t.Fatalf("EventLabel(%+v) = %q, want %q", tc.ev, got, tc.want)
+		}
+	}
+
+	a := image.Rect(100, 100, 160, 117)
+	near := image.Rect(162, 100, 210, 117) // within 4px margin
+	far := image.Rect(166, 100, 210, 117)
+	if !badgesOverlap(a, near) {
+		t.Fatal("expected badgesOverlap true within 4px margin")
+	}
+	if badgesOverlap(a, far) {
+		t.Fatal("expected badgesOverlap false outside 4px margin")
 	}
 }

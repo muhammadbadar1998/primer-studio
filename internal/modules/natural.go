@@ -248,9 +248,20 @@ func (m *Natural) Step(w *engine.World) {
 				pi, _ := w.Find(prey)
 				q := &w.Agents[pi]
 				if Contact(a.X, a.Y, q.X, q.Y, 10+a.Size*5) {
+					gain := engine.Float(p, "predation_gain", 1.5)
 					Kill(w, q, engine.EventDied)
-					ApplyPayoff(a, engine.Float(p, "predation_gain", 1.5))
-					w.AddEvent(engine.EventContest, q.X, q.Y, engine.Float(p, "predation_gain", 1.5), a.ID)
+					ApplyPayoff(a, gain)
+					w.AddRichEvent(engine.Event{
+						Kind:     engine.EventContest,
+						Outcome:  engine.OutcomePredation,
+						X:        a.X,
+						Y:        a.Y,
+						X2:       q.X,
+						Y2:       q.Y,
+						HasLink:  true,
+						Value:    gain,
+						TargetID: a.ID,
+					})
 					a.ClaimFood = 0
 				} else {
 					Steer(a, q.X, q.Y, a.Speed*2.1)

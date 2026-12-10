@@ -161,7 +161,25 @@ func (m *RPS) Step(w *engine.World) {
 				a.LastOpponent, b.LastOpponent = b.ID, a.ID
 				a.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogContest, Other: int32(b.ID), Value: float32(pa)})
 				b.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogContest, Other: int32(a.ID), Value: float32(pb)})
-				w.AddEvent(engine.EventContest, a.X, a.Y, pa, a.ID)
+				if pa != pb {
+					win, lose := a, b
+					if pb > pa {
+						win, lose = b, a
+					}
+					w.AddRichEvent(engine.Event{
+						Kind:     engine.EventContest,
+						Outcome:  engine.OutcomeDominated,
+						Role:     m.Visual(w, win).Role,
+						X:        win.X,
+						Y:        win.Y,
+						X2:       lose.X,
+						Y2:       lose.Y,
+						HasLink:  true,
+						Value:    math.Max(pa, pb),
+						TargetID: win.ID,
+						TTL:      42,
+					})
+				}
 				m.interactions++
 			}
 		}

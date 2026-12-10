@@ -164,8 +164,11 @@ func SpawnOffspring(w *engine.World, parent *engine.Agent, mutate func(*engine.A
 	child.VY = 0
 	parent.Offspring++
 	w.BornToday++
-	w.AddEvent(engine.EventReproduced, parent.X, parent.Y, 0, 0)
+	w.AddEvent(engine.EventReproduced, parent.X, parent.Y, 0, parent.ID)
 	idx := w.AddAgent(child)
+	if child.LogCount > 0 && child.Log[child.LogCount-1].Kind == engine.LogMutated {
+		w.AddEvent(engine.EventMutated, child.X, child.Y, 0, w.Agents[idx].ID)
+	}
 	return idx, true
 }
 
