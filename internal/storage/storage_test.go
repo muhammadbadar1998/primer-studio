@@ -176,3 +176,40 @@ func TestTelemetryJSON(t *testing.T) {
 		t.Fatalf("days = %+v", doc.Days)
 	}
 }
+
+func TestScenarioChallengeRoundTrip(t *testing.T) {
+	sc := Scenario{
+		SchemaVersion: SchemaVersion,
+		Name:          "dove-challenge",
+		Module:        engine.ModuleHawkDove,
+		Seed:          77,
+		TicksPerDay:   300,
+		Challenge: &ChallengeRule{
+			ID:          "save-doves",
+			Name:        "Save the Doves",
+			GoalKind:    "keep_faction_alive",
+			FactionKey:  "dove",
+			Threshold:   1,
+			TargetDay:   20,
+			FoodBudget:  12,
+			SpawnBudget: 3,
+			ZapBudget:   -1,
+		},
+	}
+	raw, err := sc.Marshal()
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	back, err := Unmarshal(raw)
+	if err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if back.Challenge == nil || back.Challenge.TargetDay != 20 || back.Challenge.ZapBudget != -1 {
+		t.Fatalf("challenge roundtrip lost fields: %+v", back.Challenge)
+	}
+
+	sc.Challenge.TargetDay = 0
+	if err := sc.Validate(); err == nil {
+		t.Fatal("expected Validate error for Challenge.TargetDay == 0")
+	}
+}

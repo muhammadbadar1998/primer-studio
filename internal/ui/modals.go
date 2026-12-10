@@ -1,11 +1,13 @@
 package ui
 
 import (
+	"fmt"
 	"image"
 	"math"
 	"strconv"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/muhammadbadar1998/primer-studio/internal/engine"
 	"github.com/muhammadbadar1998/primer-studio/internal/render"
 )
 
@@ -19,6 +21,8 @@ func (a *App) drawModals(dst *ebiten.Image) {
 	cardW, cardH := 460.0, 180.0
 	if a.modal == modalImportError {
 		cardH = 150
+	} else if a.modal == modalSummary {
+		cardH = 246
 	}
 	x := (lay.W - cardW) / 2
 	y := (lay.H - cardH) / 2
@@ -28,8 +32,62 @@ func (a *App) drawModals(dst *ebiten.Image) {
 		a.tk.consumeClick()
 		return
 	}
+	border := a.th.Border
+	if a.modal == modalSummary {
+		if a.runSummary.Won {
+			border = a.th.Role(engine.RoleTertiary)
+		} else {
+			border = a.th.Role(engine.RoleAlert)
+		}
+	}
 	render.FillRoundRect(dst, float32(x), float32(y), float32(cardW), float32(cardH), 10, a.th.Panel)
-	render.StrokeRoundRect(dst, float32(x), float32(y), float32(cardW), float32(cardH), 10, 1, a.th.Border)
+	render.StrokeRoundRect(dst, float32(x), float32(y), float32(cardW), float32(cardH), 10, 1.4, border)
+
+	if a.modal == modalSummary {
+		sum := a.runSummary
+		titleClr := a.th.Role(engine.RoleAlert)
+		if sum.Won {
+			titleClr = a.th.Role(engine.RoleTertiary)
+		}
+		a.tk.txt.Draw(dst, sum.Title, x+20, y+16, 17, titleClr, true, false)
+		meta := fmt.Sprintf("Day %d  ·  Pop %d", sum.Day, sum.Population)
+		mw, _ := a.tk.txt.Measure(meta, 11, false, true)
+		a.tk.txt.Draw(dst, meta, x+cardW-20-mw, y+20, 11, a.th.Muted, false, true)
+
+		lines := wrapText(a.tk.txt, sum.Subtitle, 12, false, cardW-40)
+		for i, line := range lines {
+			if i >= 2 {
+				break
+			}
+			a.tk.txt.Draw(dst, line, x+20, y+48+float64(i)*18, 12, a.th.Text, false, false)
+		}
+		if sum.BetNote != "" {
+			a.tk.txt.Draw(dst, a.tk.txt.Truncate(sum.BetNote, cardW-40, 11, true, false), x+20, y+88, 11, a.th.Accent, true, false)
+		}
+
+		mvpRect := image.Rect(int(x)+20, int(y)+114, int(x+cardW)-20, int(y+cardH)-54)
+		render.FillRoundRect(dst, float32(mvpRect.Min.X), float32(mvpRect.Min.Y), float32(mvpRect.Dx()), float32(mvpRect.Dy()), 8, a.th.PanelAlt)
+		render.StrokeRoundRect(dst, float32(mvpRect.Min.X), float32(mvpRect.Min.Y), float32(mvpRect.Dx()), float32(mvpRect.Dy()), 8, 1, a.th.Border)
+		a.tk.txt.Draw(dst, "STANDOUT BLOB (MVP)", float64(mvpRect.Min.X)+12, float64(mvpRect.Min.Y)+10, 10, a.th.Role(engine.RoleYellow), true, false)
+		if sum.MVP.Found {
+			mvpLine := fmt.Sprintf("Blob #%d  ·  Age %dd  ·  %d offspring  ·  Speed %.2f  ·  Size %.2f",
+				sum.MVP.ID, sum.MVP.AgeDays, sum.MVP.Offspring, sum.MVP.Speed, sum.MVP.Size)
+			a.tk.txt.Draw(dst, a.tk.txt.Truncate(mvpLine, float64(mvpRect.Dx())-24, 11, false, true), float64(mvpRect.Min.X)+12, float64(mvpRect.Min.Y)+32, 11, a.th.Text, false, true)
+		} else {
+			a.tk.txt.Draw(dst, "No surviving blobs remain on the board.", float64(mvpRect.Min.X)+12, float64(mvpRect.Min.Y)+32, 11, a.th.Muted, false, false)
+		}
+
+		cont := image.Rect(int(x+cardW)-220, int(y+cardH)-40, int(x+cardW)-124, int(y+cardH)-14)
+		if a.tk.button(dst, "sum-continue", cont, "Continue", buttonNormal) {
+			a.modal = modalNone
+		}
+		again := image.Rect(int(x+cardW)-114, int(y+cardH)-40, int(x+cardW)-20, int(y+cardH)-14)
+		if a.tk.button(dst, "sum-again", again, "Play Again", buttonAccent) || a.tk.in.Just(ebiten.KeyEnter) {
+			a.modal = modalNone
+			a.resetActive()
+		}
+		return
+	}
 
 	title := "Confirm"
 	body := ""

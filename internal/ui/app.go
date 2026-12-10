@@ -18,31 +18,33 @@ import (
 )
 
 type side struct {
-	eng          *engine.Engine
-	cam          render.Camera
-	arena        render.Arena
-	particles    render.ParticlePool
-	specs        []engine.ParamSpec
-	selectedID   int
-	follow       bool
-	scrubbed     int
-	hoverID      int
-	label        string
-	fitPending   bool
-	lastBoard    image.Rectangle
-	hudRect      image.Rectangle
-	legendRect   image.Rectangle
-	toolbarRect  image.Rectangle
-	matchupRect  image.Rectangle
-	betRect      image.Rectangle
-	startBtnRect image.Rectangle
-	spawnVariant int
+	eng           *engine.Engine
+	cam           render.Camera
+	arena         render.Arena
+	particles     render.ParticlePool
+	specs         []engine.ParamSpec
+	selectedID    int
+	follow        bool
+	scrubbed      int
+	hoverID       int
+	label         string
+	fitPending    bool
+	lastBoard     image.Rectangle
+	hudRect       image.Rectangle
+	legendRect    image.Rectangle
+	toolbarRect   image.Rectangle
+	matchupRect   image.Rectangle
+	betRect       image.Rectangle
+	challengeRect image.Rectangle
+	startBtnRect  image.Rectangle
+	spawnVariant  int
 
 	shake      render.ScreenShake
 	zapFX      render.ZapVisuals
 	matchup    matchupState
 	milestones milestoneTracker
 	bet        WinnerBet
+	challenge  ChallengeState
 
 	telCache []engine.Telemetry
 	telKey   telemetryCacheKey
@@ -94,6 +96,7 @@ const (
 	modalNone modalKind = iota
 	modalBranch
 	modalImportError
+	modalSummary
 )
 
 // ToyConfig holds user-editable tabletop god-tool and screen-shake tuning.
@@ -172,9 +175,10 @@ type App struct {
 	scatterX string
 	scatterY string
 
-	modal     modalKind
-	branchDay int
-	modalMsg  string
+	modal      modalKind
+	branchDay  int
+	modalMsg   string
+	runSummary RunSummary
 
 	configName string
 	configs    []storage.Entry
@@ -440,11 +444,67 @@ func (a *App) Update() error {
 		}
 		if s.scrubbed < 0 && a.turbo == nil {
 			modID := s.eng.Config().ModuleID
+			var resolvedNow, wonNow bool
+			var reasonNow, betText string
+			var dayNow, popNow int
+			var mvpNow MVPStats
+			wasBetResolved := s.bet.Resolved
 			s.eng.View(func(w *engine.World, _ engine.Module) {
 				factions := MatchupFactions(modID, w)
 				s.matchup.Update(factions, dt)
 				s.milestones.Observe(modID, w, factions, &s.bet)
+				resolvedNow, wonNow, reasonNow = s.challenge.Evaluate(w, factions)
+				if resolvedNow || (!wasBetResolved && s.bet.Resolved) {
+					dayNow = w.Day
+					popNow = w.AliveCount()
+					mvpNow = ComputeMVP(w)
+					betText = s.bet.ResultText
+				}
 			})
+			if i == a.active {
+				if resolvedNow {
+					a.playing = false
+					title := "Challenge Failed"
+					if wonNow {
+						title = "Challenge Complete!"
+					}
+					a.runSummary = RunSummary{
+						Title:      title,
+						Subtitle:   reasonNow,
+						BetNote:    betText,
+						Won:        wonNow,
+						Day:        dayNow,
+						Population: popNow,
+						MVP:        mvpNow,
+					}
+					a.modal = modalSummary
+					if !wonNow {
+						s.shake.Add(0.50)
+					}
+					if a.sfx != nil {
+						kind := audio.SoundDramatic
+						if wonNow {
+							kind = audio.SoundMilestone
+						}
+						a.sfx.Play(kind, a.speed, a.turbo != nil, s.scrubbed)
+					}
+				} else if !wasBetResolved && s.bet.Resolved && !s.challenge.Active {
+					a.playing = false
+					title := "Day 30 Result"
+					if s.bet.Won {
+						title = "You Called It!"
+					}
+					a.runSummary = RunSummary{
+						Title:      title,
+						Subtitle:   betText,
+						Won:        s.bet.Won,
+						Day:        dayNow,
+						Population: popNow,
+						MVP:        mvpNow,
+					}
+					a.modal = modalSummary
+				}
+			}
 		}
 		s.zapFX.Update(dt)
 		if promoted := s.milestones.Step(dt); promoted != nil && i == a.active {
@@ -770,6 +830,9 @@ func (a *App) resetActive() {
 	s.milestones.Reset()
 	s.bet = WinnerBet{}
 	s.matchup = matchupState{}
+	if s.challenge.Active {
+		s.challenge.Start(s.challenge.Rule)
+	}
 	s.fitPending = true
 	a.playing = false
 	a.paramRev++
@@ -785,6 +848,9 @@ func (a *App) fitActive() {
 	s.milestones.Reset()
 	s.bet = WinnerBet{}
 	s.matchup = matchupState{}
+	if s.challenge.Active {
+		s.challenge.Start(s.challenge.Rule)
+	}
 	s.fitPending = true
 }
 

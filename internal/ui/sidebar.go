@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"image"
+	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/muhammadbadar1998/primer-studio/internal/engine"
@@ -153,6 +154,85 @@ func (a *App) sidebarItems(s *side, x, width float64) []sidebarItem {
 		}})
 	}
 	if a.sidebarTab == 0 {
+		addSection("Challenges")
+		for _, ch := range BuiltinChallenges() {
+			c := ch
+			items = append(items, sidebarItem{height: 27, draw: func(dst *ebiten.Image, y float64) {
+				rect := image.Rect(int(x), int(y)+2, int(x+width), int(y)+26)
+				style := buttonNormal
+				if s.challenge.Active && s.challenge.Rule.ID == c.ID {
+					style = buttonAccent
+				}
+				if a.tk.button(dst, "challenge/"+c.ID, rect, c.Name, style) {
+					a.loadChallenge(c)
+				}
+				if a.tk.hover(rect) {
+					a.tk.noteTooltip(c.Description)
+				}
+			}})
+		}
+		if s.challenge.Active {
+			items = append(items, sidebarItem{height: 6, draw: func(*ebiten.Image, float64) {}})
+			addSection("Challenge Rules")
+			addChallengeSlider := func(id, label, valFmt string, val, minV, maxV, step float64, tip string, apply func(float64)) {
+				items = append(items, sidebarItem{height: 44, draw: func(dst *ebiten.Image, y float64) {
+					a.drawControlLabel(dst, label, x, y, width, false)
+					vt := fmt.Sprintf(valFmt, val)
+					vw, _ := a.tk.txt.Measure(vt, 10, false, true)
+					a.tk.txt.Draw(dst, vt, x+width-vw, y+1, 10, a.th.Muted, false, true)
+					rect := image.Rect(int(x), int(y)+18, int(x+width), int(y)+40)
+					if nv, changed, _, _ := a.tk.slider(dst, id, rect, val, minV, maxV, step, tip); changed {
+						apply(nv)
+					}
+				}})
+			}
+			addChallengeSlider("ch-days", "Target day", "%.0f", float64(s.challenge.Rule.TargetDay), 5, 50, 1, "Day by which the challenge goal resolves.", func(v float64) {
+				s.challenge.Rule.TargetDay = int(math.Round(v))
+			})
+			switch s.challenge.Rule.GoalKind {
+			case "speed_record":
+				addChallengeSlider("ch-thresh", "Target speed", "%.2f", s.challenge.Rule.Threshold, 1.5, 3.0, 0.05, "Speed threshold needed to win.", func(v float64) {
+					s.challenge.Rule.Threshold = v
+				})
+			case "keep_infected_below":
+				addChallengeSlider("ch-thresh", "Max infected %", "%.0f%%", s.challenge.Rule.Threshold*100, 10, 80, 5, "Maximum infected percentage allowed.", func(v float64) {
+					s.challenge.Rule.Threshold = v / 100.0
+				})
+			case "faction_majority":
+				addChallengeSlider("ch-thresh", "Target share %", "%.0f%%", s.challenge.Rule.Threshold*100, 35, 90, 5, "Minimum faction share on Target day.", func(v float64) {
+					s.challenge.Rule.Threshold = v / 100.0
+				})
+			}
+			atStart := s.eng.Day() == 0 && s.eng.Tick() == 0
+			addChallengeSlider("ch-food", "Food budget (-1 unlim)", "%.0f", float64(s.challenge.Rule.FoodBudget), -1, 30, 1, "Food brush drops allowed (-1 = unlimited).", func(v float64) {
+				n := int(math.Round(v))
+				s.challenge.Rule.FoodBudget = n
+				if atStart {
+					s.challenge.FoodLeft = n
+				}
+			})
+			addChallengeSlider("ch-spawn", "Spawn budget (-1 unlim)", "%.0f", float64(s.challenge.Rule.SpawnBudget), -1, 15, 1, "Entity spawns allowed (-1 = unlimited).", func(v float64) {
+				n := int(math.Round(v))
+				s.challenge.Rule.SpawnBudget = n
+				if atStart {
+					s.challenge.SpawnLeft = n
+				}
+			})
+			addChallengeSlider("ch-zap", "Zap budget (-1 unlim)", "%.0f", float64(s.challenge.Rule.ZapBudget), -1, 15, 1, "Zap strikes allowed (-1 = unlimited).", func(v float64) {
+				n := int(math.Round(v))
+				s.challenge.Rule.ZapBudget = n
+				if atStart {
+					s.challenge.ZapLeft = n
+				}
+			})
+			items = append(items, sidebarItem{height: 28, draw: func(dst *ebiten.Image, y float64) {
+				rect := image.Rect(int(x), int(y)+2, int(x+width), int(y)+25)
+				if a.tk.button(dst, "ch-clear", rect, "Clear challenge", buttonGhost) {
+					s.challenge.Clear()
+				}
+			}})
+		}
+		items = append(items, sidebarItem{height: 8, draw: func(*ebiten.Image, float64) {}})
 		addSection("Scenarios")
 		all := presets.All()
 		for i := range all {

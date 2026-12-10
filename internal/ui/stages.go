@@ -120,8 +120,9 @@ func (a *App) drawStages(dst *ebiten.Image) {
 		posX, posY := a.in.MX, a.in.MY
 		overStageCard := rectContains(s.hudRect, posX, posY) || rectContains(s.legendRect, posX, posY) ||
 			rectContains(s.toolbarRect, posX, posY) || rectContains(s.matchupRect, posX, posY) ||
-			rectContains(s.betRect, posX, posY) || rectContains(a.inspectorRect, posX, posY) ||
-			rectContains(a.toyMenuRect, posX, posY) || rectContains(s.startBtnRect, posX, posY)
+			rectContains(s.betRect, posX, posY) || rectContains(s.challengeRect, posX, posY) ||
+			rectContains(a.inspectorRect, posX, posY) || rectContains(a.toyMenuRect, posX, posY) ||
+			rectContains(s.startBtnRect, posX, posY)
 		inBoard := rectContains(board, posX, posY) && !lay.overUI(posX, posY) && !overStageCard && !overlaysOpen
 		if !overlaysOpen && inBoard {
 			if a.in.JustDown {
@@ -135,18 +136,26 @@ func (a *App) drawStages(dst *ebiten.Image) {
 				case engine.ToolDropFood:
 					if s.scrubbed >= 0 || a.turbo != nil {
 						a.toast("Resume live before dropping food", true)
+					} else if !s.challenge.CanSpend(engine.ToolDropFood) {
+						a.toast("Out of Food charges for this challenge!", true)
 					} else {
 						wx, wy := s.cam.ScreenToWorld(posX, posY)
-						if n := s.eng.DropFoodBrush(wx, wy, a.toy.ToolRadius, a.toy.FoodBrushCount); n > 0 && a.sfx != nil {
-							a.sfx.Play(audio.SoundEat, a.speed, a.turbo != nil, s.scrubbed)
+						if n := s.eng.DropFoodBrush(wx, wy, a.toy.ToolRadius, a.toy.FoodBrushCount); n > 0 {
+							s.challenge.TrySpend(engine.ToolDropFood)
+							if a.sfx != nil {
+								a.sfx.Play(audio.SoundEat, a.speed, a.turbo != nil, s.scrubbed)
+							}
 						}
 					}
 				case engine.ToolSpawn:
 					if s.scrubbed >= 0 || a.turbo != nil {
 						a.toast("Resume live before spawning entities", true)
+					} else if !s.challenge.CanSpend(engine.ToolSpawn) {
+						a.toast("Out of Spawn charges for this challenge!", true)
 					} else {
 						wx, wy := s.cam.ScreenToWorld(posX, posY)
 						if _, _, ok := s.eng.SpawnAt(wx, wy, s.spawnVariant); ok {
+							s.challenge.TrySpend(engine.ToolSpawn)
 							s.spawnVariant++
 							if a.sfx != nil {
 								a.sfx.Play(audio.SoundSplit, a.speed, a.turbo != nil, s.scrubbed)
@@ -156,10 +165,13 @@ func (a *App) drawStages(dst *ebiten.Image) {
 				case engine.ToolZap:
 					if s.scrubbed >= 0 || a.turbo != nil {
 						a.toast("Resume live before using Zap", true)
+					} else if !s.challenge.CanSpend(engine.ToolZap) {
+						a.toast("Out of Zap charges for this challenge!", true)
 					} else {
 						pickedID := s.arena.PickAgent(posX, posY, 8)
 						wx, wy := s.cam.ScreenToWorld(posX, posY)
 						s.eng.ZapWithKnockback(wx, wy, a.toy.ToolRadius/math.Max(0.35, s.cam.Zoom), a.toy.ZapForce, pickedID)
+						s.challenge.TrySpend(engine.ToolZap)
 						s.zapFX.AddStrike(wx, wy)
 						s.shake.Add(0.65)
 						if a.sfx != nil {
@@ -194,10 +206,13 @@ func (a *App) drawStages(dst *ebiten.Image) {
 				}
 			case engine.ToolDropFood:
 				a.dragMoved = true
-				if inBoard && s.scrubbed < 0 && a.turbo == nil {
+				if inBoard && s.scrubbed < 0 && a.turbo == nil && s.challenge.CanSpend(engine.ToolDropFood) {
 					wx, wy := s.cam.ScreenToWorld(posX, posY)
-					if n := s.eng.DropFoodBrush(wx, wy, a.toy.ToolRadius, a.toy.FoodBrushCount); n > 0 && a.sfx != nil {
-						a.sfx.Play(audio.SoundEat, a.speed, a.turbo != nil, s.scrubbed)
+					if n := s.eng.DropFoodBrush(wx, wy, a.toy.ToolRadius, a.toy.FoodBrushCount); n > 0 {
+						s.challenge.TrySpend(engine.ToolDropFood)
+						if a.sfx != nil {
+							a.sfx.Play(audio.SoundEat, a.speed, a.turbo != nil, s.scrubbed)
+						}
 					}
 				}
 			case engine.ToolHerd:
@@ -369,6 +384,10 @@ func (a *App) drawStages(dst *ebiten.Image) {
 			}
 		} else if !a.cinema {
 			calloutAnchor = a.drawStoryBanner(dst, stageRect, hudRect, inspRect, s.spotlight, stats.banner)
+		}
+		s.challengeRect = a.drawChallengeHUD(dst, stageRect, calloutAnchor, s, stats.day)
+		if !s.challengeRect.Empty() {
+			calloutAnchor = s.challengeRect
 		}
 		a.drawCalloutBanner(dst, stageRect, calloutAnchor, s)
 		a.drawStatusStrip(dst, stageRect, s)
