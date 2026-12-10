@@ -90,3 +90,35 @@ func FillCircle(dst *ebiten.Image, cx, cy, radius float32, clr color.RGBA, antia
 func StrokeCircle(dst *ebiten.Image, cx, cy, radius, width float32, clr color.RGBA, antialias bool) {
 	vector.StrokeCircle(dst, cx, cy, radius, width, clr, antialias)
 }
+
+func appendEllipse(p *vector.Path, cx, cy, rx, ry float32) {
+	const k = 0.5522847498307936
+	kx := rx * k
+	ky := ry * k
+	p.MoveTo(cx+rx, cy)
+	p.CubicTo(cx+rx, cy+ky, cx+kx, cy+ry, cx, cy+ry)
+	p.CubicTo(cx-kx, cy+ry, cx-rx, cy+ky, cx-rx, cy)
+	p.CubicTo(cx-rx, cy-ky, cx-kx, cy-ry, cx, cy-ry)
+	p.CubicTo(cx+kx, cy-ry, cx+rx, cy-ky, cx+rx, cy)
+	p.Close()
+}
+
+// FillEllipse fills an axis-aligned ellipse.
+func FillEllipse(dst *ebiten.Image, cx, cy, rx, ry float32, clr color.RGBA) {
+	if rx <= 0 || ry <= 0 {
+		return
+	}
+	var p vector.Path
+	appendEllipse(&p, cx, cy, rx, ry)
+	vector.FillPath(dst, &p, nil, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(clr)})
+}
+
+// StrokeEllipse strokes an axis-aligned ellipse outline.
+func StrokeEllipse(dst *ebiten.Image, cx, cy, rx, ry, width float32, clr color.RGBA) {
+	if rx <= 0 || ry <= 0 {
+		return
+	}
+	var p vector.Path
+	appendEllipse(&p, cx, cy, rx, ry)
+	vector.StrokePath(dst, &p, &vector.StrokeOptions{Width: width, LineJoin: vector.LineJoinRound}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(clr)})
+}

@@ -16,14 +16,13 @@ func DrawOverlays(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, overlays 
 		switch o.Kind {
 		case engine.OverlayCircle:
 			sx, sy := cam.WorldToScreen(o.X, o.Y)
-			r := float32(o.Radius * cam.Zoom)
-			if r < 1 {
-				r = 1
-			}
-			vector.FillCircle(dst, float32(sx), float32(sy), r, WithAlpha(clr, 0x24), true)
-			vector.StrokeCircle(dst, float32(sx), float32(sy), r, 1.5, WithAlpha(clr, 0x90), true)
+			rx64, ry64 := cam.WorldCircleRadii(o.Radius)
+			rx := float32(math.Max(1, rx64))
+			ry := float32(math.Max(1, ry64))
+			FillEllipse(dst, float32(sx), float32(sy), rx, ry, WithAlpha(clr, 0x24))
+			StrokeEllipse(dst, float32(sx), float32(sy), rx, ry, 1.5, WithAlpha(clr, 0x90))
 			if o.Label != "" {
-				txt.DrawCentered(dst, o.Label, sx, sy-float64(r)-16, 11, clr, true, false)
+				txt.DrawCentered(dst, o.Label, sx, sy-float64(ry)-14, 11, clr, true, false)
 			}
 		case engine.OverlayLine:
 			sx0, sy0 := cam.WorldToScreen(o.X, o.Y)
@@ -48,9 +47,12 @@ func DrawOverlays(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, overlays 
 			vector.FillCircle(dst, cx+3*scale, cy-12*scale, 3.8*scale, WithAlpha(clr, 0xC8), true)
 		case engine.OverlayPlaza:
 			sx, sy := cam.WorldToScreen(o.X, o.Y)
-			r := float32(o.Radius * cam.Zoom)
-			vector.FillCircle(dst, float32(sx), float32(sy), r, WithAlpha(clr, 0x30), true)
-			StrokeRoundRect(dst, float32(sx)-r, float32(sy)-r*0.42, r*2, r*0.84, r*0.2, 1.5, WithAlpha(clr, 0x88))
+			rx64, ry64 := cam.WorldCircleRadii(o.Radius)
+			rx := float32(math.Max(1, rx64))
+			ry := float32(math.Max(1, ry64))
+			FillEllipse(dst, float32(sx), float32(sy), rx, ry, WithAlpha(clr, 0x26))
+			StrokeEllipse(dst, float32(sx), float32(sy), rx, ry, 1.5, WithAlpha(clr, 0x90))
+			StrokeEllipse(dst, float32(sx), float32(sy), rx*0.65, ry*0.65, 1, WithAlpha(clr, 0x55))
 		case engine.OverlayBridge:
 			sx0, sy0 := cam.WorldToScreen(o.X, o.Y)
 			sx1, sy1 := cam.WorldToScreen(o.X2, o.Y2)

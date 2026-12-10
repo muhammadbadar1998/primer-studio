@@ -102,26 +102,80 @@ func (a *App) drawAnalytics(dst *ebiten.Image) {
 		a.drawEmpty(dst, content, "Expand the analytics drawer to see charts.")
 		return
 	}
-	switch tabs[current].key {
-	case tabPopulation:
-		a.chartPopulation(dst, content, s)
-	case tabTraits:
-		a.chartTraits(dst, content, s)
-	case tabScatter:
+	tabKey := tabs[current].key
+	if tabKey == tabScatter {
 		a.chartScatter(dst, content, s)
-	case tabFormulas:
-		a.chartFormulas(dst, content, formulas)
-	case tabSimplex:
-		a.chartSimplex(dst, content, s)
-	case tabMarket:
-		a.chartMarket(dst, content, s)
-	case tabEpidemic:
-		a.chartEpidemic(dst, content, s)
-	case tabAltruism:
-		a.chartAltruism(dst, content, s)
-	default:
-		a.drawEmpty(dst, content, "No chart for this tab.")
+		return
 	}
+	key := a.buildChartCacheKey(tabKey, content)
+	needRedraw := key != a.chartKey
+	if a.chartBuf == nil || a.chartBuf.Bounds().Dx() != content.Dx() || a.chartBuf.Bounds().Dy() != content.Dy() {
+		if a.chartBuf != nil {
+			a.chartBuf.Deallocate()
+		}
+		a.chartBuf = ebiten.NewImage(content.Dx(), content.Dy())
+		needRedraw = true
+	}
+	if needRedraw {
+		a.chartBuf.Clear()
+		local := image.Rect(0, 0, content.Dx(), content.Dy())
+		switch tabKey {
+		case tabPopulation:
+			a.chartPopulation(a.chartBuf, local, s)
+		case tabTraits:
+			a.chartTraits(a.chartBuf, local, s)
+		case tabFormulas:
+			a.chartFormulas(a.chartBuf, local, formulas)
+		case tabSimplex:
+			a.chartSimplex(a.chartBuf, local, s)
+		case tabMarket:
+			a.chartMarket(a.chartBuf, local, s)
+		case tabEpidemic:
+			a.chartEpidemic(a.chartBuf, local, s)
+		case tabAltruism:
+			a.chartAltruism(a.chartBuf, local, s)
+		default:
+			a.drawEmpty(a.chartBuf, local, "No chart for this tab.")
+		}
+		a.chartKey = key
+	}
+	a.chartOp.GeoM.Reset()
+	a.chartOp.ColorScale.Reset()
+	a.chartOp.GeoM.Translate(float64(content.Min.X), float64(content.Min.Y))
+	dst.DrawImage(a.chartBuf, &a.chartOp)
+}
+
+func (a *App) buildChartCacheKey(tab string, content image.Rectangle) chartCacheKey {
+	key := chartCacheKey{
+		tab:      tab,
+		active:   a.active,
+		split:    a.split,
+		dark:     a.th != nil && a.th.Dark,
+		w:        content.Dx(),
+		h:        content.Dy(),
+		paramRev: a.paramRev,
+	}
+	if s0 := a.sides[0]; s0 != nil && s0.eng != nil {
+		key.engA = s0.eng
+		key.scrubA = s0.scrubbed
+		s0.eng.ViewAll(func(w *engine.World, _ engine.Module, h *engine.History) {
+			key.dayA = w.Day
+			key.lenA = len(h.Telemetry)
+			if tab == tabTraits && key.lenA == 0 {
+				key.tickA = w.Tick
+			}
+		})
+	}
+	if a.split && a.sides[1] != nil && a.sides[1].eng != nil {
+		s1 := a.sides[1]
+		key.engB = s1.eng
+		key.scrubB = s1.scrubbed
+		s1.eng.ViewAll(func(w *engine.World, _ engine.Module, h *engine.History) {
+			key.dayB = w.Day
+			key.lenB = len(h.Telemetry)
+		})
+	}
+	return key
 }
 
 func buildAnalyticsTabs(charts []engine.ChartSpec) []analyticsTab {

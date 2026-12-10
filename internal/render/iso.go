@@ -31,6 +31,12 @@ func (c Camera) ScreenToWorld(sx, sy float64) (float64, float64) {
 	return x, y
 }
 
+// WorldCircleRadii returns the screen-space semi-axes (rx, ry) of a circle
+// of world radius r lying flat on the isometric ground plane.
+func (c Camera) WorldCircleRadii(r float64) (rx, ry float64) {
+	return r * math.Sqrt2 * isoCos * c.Zoom, r * math.Sqrt2 * isoSin * c.Zoom
+}
+
 // Fit centers and scales the board inside rect.
 func (c *Camera) Fit(bounds float64, rect image.Rectangle) {
 	if bounds <= 0 {

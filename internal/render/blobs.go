@@ -1,6 +1,7 @@
 package render
 
 import (
+	"image"
 	"image/color"
 	"math"
 	"sort"
@@ -18,13 +19,15 @@ type drawAgent struct {
 	visual engine.AgentVisual
 }
 
-// Arena renders agent blobs from a small sprite set, plus batching for
-// accessories and status rings. Sprites keep per-agent vertex counts tiny.
+// Arena renders agent shadows and blobs from a packed sprite atlas, plus
+// batching for accessories and status rings.
 type Arena struct {
 	order []drawAgent
 
-	sprites     [roleSlots]*ebiten.Image
+	atlas       *ebiten.Image
+	spriteSubs  [roleSlots + 1]*ebiten.Image
 	spriteTheme *Theme
+	op          ebiten.DrawImageOptions
 
 	crest vector.Path
 	beard vector.Path
@@ -53,11 +56,11 @@ const (
 	roleSlots     = 9
 	ringSlots     = 6
 	spriteSize    = 64
-	spriteRadius  = 24
-	spriteCenterY = 34
+	spriteRadius  = 21
+	spriteCenterY = 38
 )
 
-// DrawAgents renders every live agent sorted by world Y then ID.
+// DrawAgents renders every live agent sorted by isometric depth (X+Y) then ID.
 func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, w *engine.World, m engine.Module, selectedID, hoverID int, showSense bool) {
 	a.ensureSprites(th)
 	now := time.Now()
@@ -135,6 +138,26 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 	sort.Slice(order, func(i, j int) bool { return lessAgent(order[i], order[j]) })
 	a.order = order
 
+	// Pass 1: ground contact shadows (same atlas, batched cleanly).
+	for i := range order {
+		da := &order[i]
+		if da.visual.Alpha <= 0.02 {
+			continue
+		}
+		scale := float64(da.radius) / spriteRadius
+		a.op.GeoM.Reset()
+		a.op.ColorScale.Reset()
+		a.op.Filter = ebiten.FilterLinear
+		if da.visual.Alpha < 0.99 {
+			a.op.ColorScale.ScaleAlpha(da.visual.Alpha)
+		}
+		a.op.GeoM.Scale(scale, scale)
+		a.op.GeoM.Translate(float64(da.sx)-spriteSize/2*scale, float64(da.sy)-spriteCenterY*scale+float64(da.radius)*0.34)
+		dst.DrawImage(a.spriteSubs[roleSlots], &a.op)
+	}
+
+	// Pass 2: blob bodies + accumulate accessories and status rings.
+	isNatural := m.ID() == engine.ModuleNatural
 	a.resetEffects()
 	for i := range order {
 		da := &order[i]
@@ -150,13 +173,22 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 			role = 0
 		}
 		scale := float64(r) / spriteRadius
-		op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
-		if da.visual.Alpha < 0.99 {
-			op.ColorScale.ScaleAlpha(da.visual.Alpha)
+		a.op.GeoM.Reset()
+		a.op.ColorScale.Reset()
+		a.op.Filter = ebiten.FilterLinear
+		if isNatural {
+			speedNorm := clamp((da.a.Speed-0.5)/1.8, 0, 1)
+			rTint := float32(0.88 + 0.24*speedNorm)
+			gTint := float32(0.96 + 0.04*speedNorm)
+			bTint := float32(1.12 - 0.24*speedNorm)
+			a.op.ColorScale.Scale(rTint, gTint, bTint, 1)
 		}
-		op.GeoM.Scale(scale, scale)
-		op.GeoM.Translate(float64(cx)-spriteSize/2*scale, float64(cy)-spriteCenterY*scale)
-		dst.DrawImage(a.sprites[role], op)
+		if da.visual.Alpha < 0.99 {
+			a.op.ColorScale.ScaleAlpha(da.visual.Alpha)
+		}
+		a.op.GeoM.Scale(scale, scale)
+		a.op.GeoM.Translate(float64(cx)-spriteSize/2*scale, float64(cy)-spriteCenterY*scale)
+		dst.DrawImage(a.spriteSubs[role], &a.op)
 
 		a.appendAccessory(da, cx, cy, r)
 
@@ -173,6 +205,7 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 		}
 	}
 
+	// Pass 3: batched accessories and status rings.
 	if a.acc[engine.AccessoryCrest] {
 		vector.FillPath(dst, &a.crest, nil, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(th.Role(engine.RoleAlert))})
 	}
@@ -195,148 +228,128 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 		vector.StrokePath(dst, &a.rings[idx], &vector.StrokeOptions{Width: 1.6, LineJoin: vector.LineJoinRound}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(ringColor(th, engine.StatusRing(idx)))})
 	}
 
+	// Pass 4: selection/hover rings, isometric sense ellipse, and floating label.
 	for i := range order {
 		da := &order[i]
 		isSelected := da.a.ID == selectedID
 		isHover := da.a.ID == hoverID
+		if !isSelected && !isHover {
+			continue
+		}
+		if showSense {
+			rx, ry := cam.WorldCircleRadii(da.a.Sense)
+			StrokeEllipse(dst, da.sx, da.sy, float32(rx), float32(ry), 1, WithAlpha(th.Role(engine.RoleSky), 0x80))
+		}
 		if isSelected {
 			DashedCircle(dst, da.sx, da.sy, da.radius+4.9, 1.8, th.Accent, 14)
 		} else if isHover {
 			vector.StrokeCircle(dst, da.sx, da.sy, da.radius+3.4, 1.2, WithAlpha(th.Accent, 0xB0), true)
 		}
-		if showSense && (isSelected || isHover) {
-			r := float32(da.a.Sense * cam.Zoom)
-			vector.StrokeCircle(dst, da.sx, da.sy-da.radius*0.2, r, 1, WithAlpha(th.Role(engine.RoleSky), 0x70), true)
+		label := da.visual.Label
+		if label == "" {
+			label = "#" + itoa(int64(da.a.ID))
 		}
-		if isSelected || isHover {
-			label := da.visual.Label
-			if label == "" {
-				label = "#" + itoa(int64(da.a.ID))
-			}
-			wpx, _ := txt.Measure(label, 12, true, false)
-			px := da.sx - float32(wpx)/2 - 6
-			py := da.sy - da.radius - 26
-			FillRoundRect(dst, px, py, float32(wpx)+12, 20, 6, WithAlpha(th.Panel, 0xE8))
-			StrokeRoundRect(dst, px, py, float32(wpx)+12, 20, 6, 1, WithAlpha(th.Border, 0xD0))
-			txt.DrawCentered(dst, label, float64(da.sx), float64(py)+4, 12, th.Text, true, false)
-		}
+		wpx, _ := txt.Measure(label, 12, true, false)
+		px := da.sx - float32(wpx)/2 - 6
+		py := da.sy - da.radius - 26
+		FillRoundRect(dst, px, py, float32(wpx)+12, 20, 6, WithAlpha(th.Panel, 0xE8))
+		StrokeRoundRect(dst, px, py, float32(wpx)+12, 20, 6, 1, WithAlpha(th.Border, 0xD0))
+		txt.DrawCentered(dst, label, float64(da.sx), float64(py)+4, 12, th.Text, true, false)
 	}
 }
 
 func (a *Arena) ensureSprites(th *Theme) {
-	if a.spriteTheme == th && a.sprites[0] != nil {
+	if a.spriteTheme == th && a.atlas != nil {
 		return
 	}
-	a.spriteTheme = th
-	for role := 0; role < roleSlots; role++ {
-		a.sprites[role] = buildBlobSprite(th, engine.Role(role))
+	if a.atlas != nil {
+		a.atlas.Deallocate()
 	}
+	a.spriteTheme = th
+	a.atlas = ebiten.NewImage((roleSlots+1)*spriteSize, spriteSize)
+	for role := 0; role < roleSlots; role++ {
+		rect := image.Rect(role*spriteSize, 0, (role+1)*spriteSize, spriteSize)
+		sub := a.atlas.SubImage(rect).(*ebiten.Image)
+		drawBlobSprite(sub, th, engine.Role(role), float32(role*spriteSize))
+		a.spriteSubs[role] = sub
+	}
+	shadowRect := image.Rect(roleSlots*spriteSize, 0, (roleSlots+1)*spriteSize, spriteSize)
+	shadowSub := a.atlas.SubImage(shadowRect).(*ebiten.Image)
+	drawShadowSprite(shadowSub, th, float32(roleSlots*spriteSize))
+	a.spriteSubs[roleSlots] = shadowSub
 }
 
-func buildBlobSprite(th *Theme, role engine.Role) *ebiten.Image {
-	img := ebiten.NewImage(spriteSize, spriteSize)
+func drawShadowSprite(img *ebiten.Image, th *Theme, ox float32) {
+	cx := ox + 32
+	cy := float32(spriteCenterY)
+	FillEllipse(img, cx, cy, spriteRadius*0.98, spriteRadius*0.44, WithAlpha(th.Shadow, 0x38))
+	FillEllipse(img, cx, cy, spriteRadius*0.66, spriteRadius*0.29, WithAlpha(th.Shadow, 0x52))
+}
+
+func drawBlobSprite(img *ebiten.Image, th *Theme, role engine.Role, ox float32) {
 	body := th.Role(role)
-	drawRoleSilhouette(img, th, role)
+	cx := ox + 32
+	cy := float32(spriteCenterY)
+	drawRoleSilhouette(img, th, role, ox)
 	var p vector.Path
-	appendBody(&p, 32, spriteCenterY, spriteRadius)
+	appendBody(&p, cx, cy, spriteRadius)
 	vector.FillPath(img, &p, nil, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(body)})
-	vector.StrokePath(img, &p, &vector.StrokeOptions{Width: 1, LineJoin: vector.LineJoinRound}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(shade(body, 0.72))})
-	vector.FillCircle(img, 32-spriteRadius*0.32, spriteCenterY-spriteRadius*0.42, spriteRadius*0.34, WithAlpha(shade(body, 1.28), 0x9A), true)
+	vector.StrokePath(img, &p, &vector.StrokeOptions{Width: 1.2, LineJoin: vector.LineJoinRound}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(shade(body, 0.70))})
+	vector.FillCircle(img, cx-spriteRadius*0.30, cy-spriteRadius*0.42, spriteRadius*0.30, WithAlpha(shade(body, 1.32), 0x88), true)
 	eyeR := float32(spriteRadius) * 0.24
-	eyeY := float32(spriteCenterY) - spriteRadius*0.12
-	eyeDX := float32(spriteRadius) * 0.36
+	eyeY := cy - spriteRadius*0.14
+	eyeDX := float32(spriteRadius) * 0.35
 	white := color.RGBA{0xFA, 0xFB, 0xFC, 0xFF}
 	pupil := th.Role(engine.RoleCharcoal)
 	for _, sign := range []float32{-1, 1} {
-		ex := 32 + sign*eyeDX
+		ex := cx + sign*eyeDX
 		vector.FillCircle(img, ex, eyeY, eyeR, white, true)
-		vector.FillCircle(img, ex, eyeY, eyeR*0.5, pupil, true)
+		vector.FillCircle(img, ex, eyeY, eyeR*0.52, pupil, true)
+		vector.FillCircle(img, ex-eyeR*0.20, eyeY-eyeR*0.20, eyeR*0.18, white, true)
 	}
-	drawRoleMarker(img, role, 32, float32(spriteCenterY)-spriteRadius*0.60, spriteRadius*0.30)
-	return img
 }
 
 // drawRoleSilhouette adds a protruding shape behind the body so different
-// agent roles read differently even for color-blind players.
-func drawRoleSilhouette(img *ebiten.Image, th *Theme, role engine.Role) {
+// agent roles read distinctly without cluttering the face.
+func drawRoleSilhouette(img *ebiten.Image, th *Theme, role engine.Role, ox float32) {
 	var p vector.Path
 	switch role {
 	case engine.RoleSecondary:
-		vector.FillCircle(img, 21, 9, 5, th.Role(engine.RoleSecondary), true)
-		vector.FillCircle(img, 43, 9, 5, th.Role(engine.RoleSecondary), true)
+		vector.FillCircle(img, ox+21, 16, 4.5, th.Role(engine.RoleSecondary), true)
+		vector.FillCircle(img, ox+43, 16, 4.5, th.Role(engine.RoleSecondary), true)
 	case engine.RoleTertiary:
-		p.MoveTo(28, 10)
-		p.QuadTo(19, 3, 24, -1)
-		p.QuadTo(31, 2, 30, 10)
+		p.MoveTo(ox+28, 17)
+		p.QuadTo(ox+21, 10, ox+25, 6)
+		p.QuadTo(ox+31, 9, ox+30, 17)
 		p.Close()
 		vector.FillPath(img, &p, nil, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(shade(th.Role(engine.RoleTertiary), 1.18))})
 		p.Reset()
-		p.MoveTo(36, 10)
-		p.QuadTo(45, 3, 40, -1)
-		p.QuadTo(33, 2, 34, 10)
+		p.MoveTo(ox+36, 17)
+		p.QuadTo(ox+43, 10, ox+39, 6)
+		p.QuadTo(ox+33, 9, ox+34, 17)
 		p.Close()
 		vector.FillPath(img, &p, nil, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(shade(th.Role(engine.RoleTertiary), 0.92))})
 	case engine.RoleSky:
-		vector.FillCircle(img, 13, 35, 8, WithAlpha(th.Role(engine.RoleSky), 0xD0), true)
-		vector.FillCircle(img, 51, 35, 8, WithAlpha(shade(th.Role(engine.RoleSky), 0.9), 0xD0), true)
+		vector.FillCircle(img, ox+13, 38, 6.5, WithAlpha(th.Role(engine.RoleSky), 0xD0), true)
+		vector.FillCircle(img, ox+51, 38, 6.5, WithAlpha(shade(th.Role(engine.RoleSky), 0.9), 0xD0), true)
 	case engine.RoleYellow:
 		for i := -1; i <= 1; i++ {
-			x := float32(32 + i*8)
-			p.MoveTo(x-4, 10)
-			p.LineTo(x, -2)
-			p.LineTo(x+4, 10)
+			x := ox + float32(32+i*8)
+			p.Reset()
+			p.MoveTo(x-3.5, 17)
+			p.LineTo(x, 6)
+			p.LineTo(x+3.5, 17)
 			p.Close()
 			vector.FillPath(img, &p, nil, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(th.Role(engine.RoleYellow))})
 		}
 	case engine.RolePurple:
-		vector.StrokeLine(img, 25, 12, 20, -1, 3, th.Role(engine.RolePurple), true)
-		vector.StrokeLine(img, 39, 12, 44, -1, 3, th.Role(engine.RolePurple), true)
+		vector.StrokeLine(img, ox+25, 18, ox+21, 6, 2.5, th.Role(engine.RolePurple), true)
+		vector.StrokeLine(img, ox+39, 18, ox+43, 6, 2.5, th.Role(engine.RolePurple), true)
 	case engine.RoleNeutral:
-		vector.FillRect(img, 15, 27, 5, 12, th.Role(engine.RoleNeutral), true)
-		vector.FillRect(img, 44, 27, 5, 12, th.Role(engine.RoleNeutral), true)
+		vector.FillRect(img, ox+14, 30, 4.5, 11, th.Role(engine.RoleNeutral), true)
+		vector.FillRect(img, ox+45.5, 30, 4.5, 11, th.Role(engine.RoleNeutral), true)
 	case engine.RoleCharcoal:
-		vector.FillCircle(img, 32, 8, 9, th.Role(engine.RoleCharcoal), true)
-	}
-}
-
-// drawRoleMarker stamps a small shape on the forehead so agent roles remain
-// distinguishable even for color-blind players or tiny zoom levels.
-func drawRoleMarker(img *ebiten.Image, role engine.Role, x, y, s float32) {
-	white := color.RGBA{0xF7, 0xFA, 0xFC, 0xF2}
-	vector.FillCircle(img, x, y, s*0.86, color.RGBA{0x08, 0x0B, 0x10, 0x90}, true)
-	var p vector.Path
-	switch role {
-	case engine.RolePrimary:
-		vector.FillCircle(img, x, y, s*0.42, white, true)
-	case engine.RoleSecondary:
-		vector.FillRect(img, x-s*0.5, y-s*0.5, s, s, white, true)
-	case engine.RoleTertiary:
-		p.MoveTo(x, y-s*0.65)
-		p.LineTo(x+s*0.6, y+s*0.45)
-		p.LineTo(x-s*0.6, y+s*0.45)
-		p.Close()
-		vector.FillPath(img, &p, nil, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(white)})
-	case engine.RoleAlert:
-		vector.StrokeLine(img, x-s*0.7, y+s*0.3, x, y-s*0.55, 1.6, white, true)
-		vector.StrokeLine(img, x, y-s*0.55, x+s*0.7, y+s*0.3, 1.6, white, true)
-	case engine.RoleSky:
-		p.MoveTo(x-s*0.75, y+s*0.2)
-		p.QuadTo(x, y-s*0.9, x+s*0.75, y+s*0.2)
-		vector.StrokePath(img, &p, &vector.StrokeOptions{Width: 1.5}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(white)})
-	case engine.RoleYellow:
-		p.MoveTo(x, y-s*0.7)
-		p.LineTo(x+s*0.55, y)
-		p.LineTo(x, y+s*0.7)
-		p.LineTo(x-s*0.55, y)
-		p.Close()
-		vector.FillPath(img, &p, nil, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(white)})
-	case engine.RolePurple:
-		vector.StrokeCircle(img, x, y, s*0.58, 1.4, white, true)
-	case engine.RoleNeutral:
-		vector.FillRect(img, x-s*0.7, y-s*0.2, s*1.4, s*0.4, white, true)
-	case engine.RoleCharcoal:
-		vector.StrokeLine(img, x-s*0.55, y-s*0.55, x+s*0.55, y+s*0.55, 1.5, white, true)
-		vector.StrokeLine(img, x+s*0.55, y-s*0.55, x-s*0.55, y+s*0.55, 1.5, white, true)
+		vector.FillCircle(img, ox+32, 15, 7.5, th.Role(engine.RoleCharcoal), true)
 	}
 }
 
@@ -423,8 +436,10 @@ func appendBody(p *vector.Path, cx, cy, r float32) {
 }
 
 func lessAgent(a, b drawAgent) bool {
-	if a.a.Y != b.a.Y {
-		return a.a.Y < b.a.Y
+	da := a.a.X + a.a.Y
+	db := b.a.X + b.a.Y
+	if da != db {
+		return da < db
 	}
 	return a.a.ID < b.a.ID
 }
@@ -433,7 +448,8 @@ func lessAgent(a, b drawAgent) bool {
 // Routine food events are only shown for the selected or hovered agent.
 func DrawEvents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, w *engine.World, selectedID, hoverID int) {
 	const limit = 6
-	chosen := make([]int, 0, limit)
+	var buf [limit]int
+	chosen := buf[:0]
 	for i := len(w.Events) - 1; i >= 0 && len(chosen) < limit; i-- {
 		e := &w.Events[i]
 		selectedMatch := selectedID > 0 && e.TargetID == selectedID

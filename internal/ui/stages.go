@@ -130,7 +130,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 				a.board.Draw(stageDst, a.th, s.cam, w.Bounds)
 				render.DrawOverlays(stageDst, a.th, a.tk.txt, s.cam, m.Overlays(w))
 				a.food.Draw(stageDst, a.th, s.cam, w)
-				a.arena.DrawAgents(stageDst, a.th, a.tk.txt, s.cam, w, m, s.selectedID, s.hoverID, a.showSense)
+				s.arena.DrawAgents(stageDst, a.th, a.tk.txt, s.cam, w, m, s.selectedID, s.hoverID, a.showSense)
 				a.effects.Draw(stageDst, a.th, s.cam, w)
 				render.DrawEvents(stageDst, a.th, a.tk.txt, s.cam, w, s.selectedID, s.hoverID)
 			}

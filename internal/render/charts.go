@@ -45,7 +45,8 @@ func (p Plot) YOf(y, minY, maxY float64) float64 {
 func DrawFrame(dst *ebiten.Image, th *Theme, txt *Text, p Plot, title, xLabel, yLabel string, minX, maxX, minY, maxY float64) {
 	txt.Draw(dst, title, p.X, p.Y-24, 13, th.Text, true, false)
 	if xLabel != "" {
-		txt.Draw(dst, xLabel, p.X+p.W-40, p.Y+p.H+8, 10, th.Muted, false, false)
+		lw, _ := txt.Measure(xLabel, 10, false, false)
+		txt.Draw(dst, xLabel, p.X+p.W-lw, p.Y+p.H+15, 10, th.Muted, false, false)
 	}
 	if yLabel != "" {
 		txt.Draw(dst, yLabel, p.X, p.Y-12, 10, th.Muted, false, false)
@@ -62,20 +63,24 @@ func DrawFrame(dst *ebiten.Image, th *Theme, txt *Text, p Plot, title, xLabel, y
 	if yTarget > 6 {
 		yTarget = 6
 	}
+	var gridPath vector.Path
 	for _, xv := range axisTicks(minX, maxX, xTarget) {
 		x := p.XOf(xv, minX, maxX)
-		vector.StrokeLine(dst, float32(x), float32(p.Y), float32(x), float32(p.Y+p.H), 1, grid, true)
+		gridPath.MoveTo(float32(x), float32(p.Y))
+		gridPath.LineTo(float32(x), float32(p.Y+p.H))
 		label := axisLabel(xv, spanX)
 		w, _ := txt.Measure(label, 10, false, false)
 		txt.Draw(dst, label, x-w/2, p.Y+p.H+4, 10, th.Muted, false, false)
 	}
 	for _, yv := range axisTicks(minY, maxY, yTarget) {
 		y := p.YOf(yv, minY, maxY)
-		vector.StrokeLine(dst, float32(p.X), float32(y), float32(p.X+p.W), float32(y), 1, grid, true)
+		gridPath.MoveTo(float32(p.X), float32(y))
+		gridPath.LineTo(float32(p.X+p.W), float32(y))
 		label := axisLabel(yv, spanY)
 		w, _ := txt.Measure(label, 10, false, false)
 		txt.Draw(dst, label, p.X-w-4, y-7, 10, th.Muted, false, false)
 	}
+	vector.StrokePath(dst, &gridPath, &vector.StrokeOptions{Width: 1}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(grid)})
 }
 
 func axisTicks(minV, maxV float64, target int) []float64 {
@@ -134,23 +139,33 @@ func fmtFloat(v float64) string {
 	}
 }
 
-// StrokePolyline draws a polyline through pixel-space points.
+// StrokePolyline draws a polyline through pixel-space points in a single batched path.
 func StrokePolyline(dst *ebiten.Image, pts []Pt, clr color.RGBA, width float32, dashed bool) {
 	if len(pts) < 2 {
 		return
 	}
+	var p vector.Path
 	if !dashed {
+		p.MoveTo(float32(pts[0].X), float32(pts[0].Y))
 		for i := 1; i < len(pts); i++ {
-			vector.StrokeLine(dst, float32(pts[i-1].X), float32(pts[i-1].Y), float32(pts[i].X), float32(pts[i].Y), width, clr, true)
+			p.LineTo(float32(pts[i].X), float32(pts[i].Y))
 		}
-		return
+	} else {
+		for i := 1; i < len(pts); i++ {
+			appendDashedSegment(&p, pts[i-1], pts[i])
+		}
 	}
-	for i := 1; i < len(pts); i++ {
-		drawDashedSegment(dst, pts[i-1], pts[i], clr, width)
-	}
+	vector.StrokePath(dst, &p, &vector.StrokeOptions{
+		Width:    width,
+		LineJoin: vector.LineJoinRound,
+		LineCap:  vector.LineCapRound,
+	}, &vector.DrawPathOptions{
+		AntiAlias:  true,
+		ColorScale: colorScale(clr),
+	})
 }
 
-func drawDashedSegment(dst *ebiten.Image, a, b Pt, clr color.RGBA, width float32) {
+func appendDashedSegment(p *vector.Path, a, b Pt) {
 	dx := b.X - a.X
 	dy := b.Y - a.Y
 	length := math.Hypot(dx, dy)
@@ -163,10 +178,8 @@ func drawDashedSegment(dst *ebiten.Image, a, b Pt, clr color.RGBA, width float32
 	ux, uy := dx/length, dy/length
 	for t := 0.0; t < length; t += step {
 		end := math.Min(t+dash, length)
-		vector.StrokeLine(dst,
-			float32(a.X+ux*t), float32(a.Y+uy*t),
-			float32(a.X+ux*end), float32(a.Y+uy*end),
-			width, clr, true)
+		p.MoveTo(float32(a.X+ux*t), float32(a.Y+uy*t))
+		p.LineTo(float32(a.X+ux*end), float32(a.Y+uy*end))
 	}
 }
 
@@ -315,17 +328,36 @@ func DrawHistogram(dst *ebiten.Image, th *Theme, txt *Text, p Plot, title string
 	txt.Draw(dst, fmtFloat(max), p.X+p.W-label, p.Y+p.H+3, 9, th.Muted, false, false)
 }
 
-// DrawScatter renders points with per-point colors.
+// DrawScatter renders points batched by color.
 func DrawScatter(dst *ebiten.Image, p Plot, points []Pt, colors []color.RGBA, minX, maxX, minY, maxY float64) {
 	clip := dst.SubImage(image.Rect(int(p.X), int(p.Y), int(p.X+p.W)+1, int(p.Y+p.H)+1)).(*ebiten.Image)
+	type batch struct {
+		clr  color.RGBA
+		path vector.Path
+	}
+	var batches []batch
+	index := make(map[color.RGBA]int, 9)
+	defaultClr := color.RGBA{0x00, 0x72, 0xB2, 0xA0}
 	for i, pt := range points {
 		if pt.X < minX || pt.X > maxX || pt.Y < minY || pt.Y > maxY {
 			continue
 		}
-		clr := color.RGBA{0x00, 0x72, 0xB2, 0xA0}
+		clr := defaultClr
 		if i < len(colors) {
 			clr = colors[i]
 		}
-		Dot(clip, p.XOf(pt.X, minX, maxX), p.YOf(pt.Y, minY, maxY), 1.8, clr)
+		bi, ok := index[clr]
+		if !ok {
+			bi = len(batches)
+			index[clr] = bi
+			batches = append(batches, batch{clr: clr})
+		}
+		appendCircle(&batches[bi].path, float32(p.XOf(pt.X, minX, maxX)), float32(p.YOf(pt.Y, minY, maxY)), 1.8)
+	}
+	for i := range batches {
+		vector.FillPath(clip, &batches[i].path, nil, &vector.DrawPathOptions{
+			AntiAlias:  true,
+			ColorScale: colorScale(batches[i].clr),
+		})
 	}
 }

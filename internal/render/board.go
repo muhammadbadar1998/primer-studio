@@ -9,7 +9,12 @@ import (
 
 // Board draws the isometric arena slab, its shadow, and its grid.
 type Board struct {
-	path vector.Path
+	path     vector.Path
+	gridPath vector.Path
+}
+
+func boardSlabMetrics(zoom float64) (thickness, shadowDrop float64) {
+	return clamp(16.0*zoom, 4.0, 28.0), clamp(14.0*zoom, 4.0, 24.0)
 }
 
 func (b *Board) Draw(dst *ebiten.Image, th *Theme, cam Camera, bounds float64) {
@@ -21,8 +26,7 @@ func (b *Board) Draw(dst *ebiten.Image, th *Theme, cam Camera, bounds float64) {
 	x11, y11 := cam.WorldToScreen(bounds, bounds)
 	x01, y01 := cam.WorldToScreen(0, bounds)
 
-	const thickness = 16.0
-	const shadowDrop = 16.0
+	thickness, shadowDrop := boardSlabMetrics(cam.Zoom)
 
 	b.path.Reset()
 	b.path.MoveTo(float32(x00), float32(y00+thickness+shadowDrop))
@@ -62,16 +66,20 @@ func (b *Board) Draw(dst *ebiten.Image, th *Theme, cam Camera, bounds float64) {
 		step = 20
 	}
 	grid := WithAlpha(th.Grid, 0xB0)
+	b.gridPath.Reset()
 	for x := step; x < bounds; x += step {
 		sx0, sy0 := cam.WorldToScreen(x, 0)
 		sx1, sy1 := cam.WorldToScreen(x, bounds)
-		vector.StrokeLine(dst, float32(sx0), float32(sy0), float32(sx1), float32(sy1), 1, grid, true)
+		b.gridPath.MoveTo(float32(sx0), float32(sy0))
+		b.gridPath.LineTo(float32(sx1), float32(sy1))
 	}
 	for y := step; y < bounds; y += step {
 		sx0, sy0 := cam.WorldToScreen(0, y)
 		sx1, sy1 := cam.WorldToScreen(bounds, y)
-		vector.StrokeLine(dst, float32(sx0), float32(sy0), float32(sx1), float32(sy1), 1, grid, true)
+		b.gridPath.MoveTo(float32(sx0), float32(sy0))
+		b.gridPath.LineTo(float32(sx1), float32(sy1))
 	}
+	vector.StrokePath(dst, &b.gridPath, &vector.StrokeOptions{Width: 1}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(grid)})
 }
 
 func colorScale(c color.RGBA) ebiten.ColorScale {
