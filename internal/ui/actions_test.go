@@ -579,3 +579,39 @@ func TestMuteToggleAndShortcut(t *testing.T) {
 		t.Fatal("KeyM shortcut should unmute sfx")
 	}
 }
+
+func TestGodToolShortcutsAndEscape(t *testing.T) {
+	app := NewApp()
+	if app.tool != engine.ToolInspect {
+		t.Fatalf("initial tool = %v, want ToolInspect", app.tool)
+	}
+	cases := []struct {
+		key  ebiten.Key
+		want engine.GodTool
+	}{
+		{ebiten.Key2, engine.ToolDropFood},
+		{ebiten.Key3, engine.ToolSpawn},
+		{ebiten.Key4, engine.ToolZap},
+		{ebiten.Key1, engine.ToolInspect},
+	}
+	for _, tc := range cases {
+		app.handleShortcuts(Input{JustKeys: map[ebiten.Key]bool{tc.key: true}})
+		if app.tool != tc.want {
+			t.Fatalf("after key %v: tool = %v, want %v", tc.key, app.tool, tc.want)
+		}
+	}
+
+	app.inspectorOpen = true
+	app.setTool(engine.ToolZap)
+	app.handleShortcuts(Input{JustKeys: map[ebiten.Key]bool{ebiten.KeyEscape: true}})
+	if app.tool != engine.ToolInspect {
+		t.Fatalf("Esc should return tool to ToolInspect, got %v", app.tool)
+	}
+	if !app.inspectorOpen {
+		t.Fatal("first Esc while non-Inspect tool is active should keep inspectorOpen unchanged")
+	}
+	app.handleShortcuts(Input{JustKeys: map[ebiten.Key]bool{ebiten.KeyEscape: true}})
+	if app.inspectorOpen {
+		t.Fatal("second Esc while already in ToolInspect should close inspector")
+	}
+}

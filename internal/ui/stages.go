@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/muhammadbadar1998/primer-studio/internal/audio"
 	"github.com/muhammadbadar1998/primer-studio/internal/engine"
 	"github.com/muhammadbadar1998/primer-studio/internal/render"
 )
@@ -110,7 +111,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 
 		overlaysOpen := a.modal != modalNone || a.tk.menuBlocking() || a.tk.active != "" || a.tk.inputBlocked()
 		posX, posY := a.in.MX, a.in.MY
-		overStageCard := rectContains(s.hudRect, posX, posY) || rectContains(s.legendRect, posX, posY)
+		overStageCard := rectContains(s.hudRect, posX, posY) || rectContains(s.legendRect, posX, posY) || rectContains(s.toolbarRect, posX, posY)
 		inBoard := rectContains(board, posX, posY) && !lay.overUI(posX, posY) && !overStageCard && !overlaysOpen
 		if !overlaysOpen && inBoard {
 			if a.in.JustDown {
@@ -120,6 +121,44 @@ func (a *App) drawStages(dst *ebiten.Image) {
 				a.dragLastY = posY
 				a.dragMoved = false
 				a.active = i
+				switch a.tool {
+				case engine.ToolDropFood:
+					if s.scrubbed >= 0 || a.turbo != nil {
+						a.toast("Resume live before dropping food", true)
+					} else {
+						wx, wy := s.cam.ScreenToWorld(posX, posY)
+						if _, ok := s.eng.DropFoodAt(wx, wy); ok && a.sfx != nil {
+							a.sfx.Play(audio.SoundEat, a.speed, a.turbo != nil, s.scrubbed)
+						}
+					}
+				case engine.ToolSpawn:
+					if s.scrubbed >= 0 || a.turbo != nil {
+						a.toast("Resume live before spawning entities", true)
+					} else {
+						wx, wy := s.cam.ScreenToWorld(posX, posY)
+						if _, _, ok := s.eng.SpawnAt(wx, wy, s.spawnVariant); ok {
+							s.spawnVariant++
+							if a.sfx != nil {
+								a.sfx.Play(audio.SoundSplit, a.speed, a.turbo != nil, s.scrubbed)
+							}
+						}
+					}
+				case engine.ToolZap:
+					if s.scrubbed >= 0 || a.turbo != nil {
+						a.toast("Resume live before using Zap", true)
+					} else {
+						if id := s.arena.PickAgent(posX, posY, 8); id > 0 {
+							if _, ok := s.eng.ZapAgent(id); ok && a.sfx != nil {
+								a.sfx.Play(audio.SoundClash, a.speed, a.turbo != nil, s.scrubbed)
+							}
+						} else {
+							wx, wy := s.cam.ScreenToWorld(posX, posY)
+							if _, _, ok := s.eng.ZapAt(wx, wy, 36.0/math.Max(0.35, s.cam.Zoom)); ok && a.sfx != nil {
+								a.sfx.Play(audio.SoundClash, a.speed, a.turbo != nil, s.scrubbed)
+							}
+						}
+					}
+				}
 			}
 			if a.in.WheelY != 0 {
 				factor := math.Pow(1.12, a.in.WheelY)
@@ -128,15 +167,26 @@ func (a *App) drawStages(dst *ebiten.Image) {
 			}
 		}
 		if a.dragActive && a.dragSide == i && a.in.Down {
-			dx := posX - a.dragLastX
-			dy := posY - a.dragLastY
-			if math.Abs(dx)+math.Abs(dy) > 0.01 {
-				if math.Abs(dx)+math.Abs(dy) > 1.5 {
-					a.dragMoved = true
+			switch a.tool {
+			case engine.ToolInspect:
+				dx := posX - a.dragLastX
+				dy := posY - a.dragLastY
+				if math.Abs(dx)+math.Abs(dy) > 0.01 {
+					if math.Abs(dx)+math.Abs(dy) > 1.5 {
+						a.dragMoved = true
+					}
+					if a.dragMoved {
+						s.cam.Pan(dx, dy)
+						s.spotlight = false
+					}
 				}
-				if a.dragMoved {
-					s.cam.Pan(dx, dy)
-					s.spotlight = false
+			case engine.ToolDropFood:
+				a.dragMoved = true
+				if inBoard && s.scrubbed < 0 && a.turbo == nil {
+					wx, wy := s.cam.ScreenToWorld(posX, posY)
+					if _, ok := s.eng.DropFoodAt(wx, wy); ok && a.sfx != nil {
+						a.sfx.Play(audio.SoundEat, a.speed, a.turbo != nil, s.scrubbed)
+					}
 				}
 			}
 			a.dragLastX = posX
@@ -144,7 +194,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 		}
 		if a.dragActive && a.dragSide == i && (!a.in.Down || a.in.JustUp) {
 			a.dragActive = false
-			if !a.dragMoved && inBoard {
+			if a.tool == engine.ToolInspect && !a.dragMoved && inBoard {
 				a.clickReady = true
 				a.clickSide = i
 				a.clickX = posX
@@ -160,6 +210,10 @@ func (a *App) drawStages(dst *ebiten.Image) {
 				a.board.Draw(stageDst, a.th, s.cam, w.Bounds, w.DayProgress())
 				overlays := m.Overlays(w)
 				render.DrawOverlays(stageDst, a.th, a.tk.txt, s.cam, overlays)
+				if inBoard && a.tool != engine.ToolInspect && s.scrubbed < 0 && a.turbo == nil {
+					wx, wy := s.cam.ScreenToWorld(posX, posY)
+					render.DrawToolCursor(stageDst, a.th, s.cam, wx, wy, a.tool)
+				}
 				a.food.Draw(stageDst, a.th, s.cam, w)
 				s.arena.DrawAgents(stageDst, a.th, a.tk.txt, s.cam, w, m, s.selectedID, s.hoverID, a.showSense)
 				if s.spotlight && s.spotlightID > 0 && a.turbo == nil && s.scrubbed < 0 {
@@ -234,6 +288,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 			}
 		}
 
+		s.toolbarRect = a.drawToolToolbar(dst, stageRect, i)
 		hudRect := a.drawStageStats(dst, stageRect, s, stats, i)
 		s.hudRect = hudRect
 		s.legendRect = a.drawStageLegend(dst, stageRect, hudRect, stats, i)
@@ -331,8 +386,11 @@ func (a *App) drawStageStats(dst *ebiten.Image, stage image.Rectangle, s *side, 
 	}
 	hintX := hintRight - hw
 	minHintX := float64(stage.Min.X) + 12
+	if !s.toolbarRect.Empty() {
+		minHintX = math.Max(minHintX, float64(s.toolbarRect.Max.X)+8)
+	}
 	if a.debugHUD {
-		minHintX = float64(stage.Min.X) + 360
+		minHintX = math.Max(minHintX, float64(stage.Min.X)+360)
 	}
 	if hintX >= minHintX {
 		a.tk.txt.Draw(dst, hint, hintX, float64(stage.Max.Y)-19, 10, a.th.Muted, false, false)
@@ -435,4 +493,59 @@ func (a *App) drawStatusStrip(dst *ebiten.Image, stage image.Rectangle, s *side)
 		label := fmt.Sprintf("Turbo day %d / %d", s.eng.Day(), target)
 		a.tk.txt.Draw(dst, label, float64(stage.Min.X)+12, float64(y)-16, 10, a.th.Role(engine.RoleSecondary), true, false)
 	}
+}
+
+func (a *App) drawToolToolbar(dst *ebiten.Image, stage image.Rectangle, index int) image.Rectangle {
+	if stage.Dx() < 260 {
+		return image.Rectangle{}
+	}
+	tools := []struct {
+		tool  engine.GodTool
+		label string
+		tip   string
+	}{
+		{engine.ToolInspect, "1 Inspect", "Inspect blobs & pan the board (1 or Esc)."},
+		{engine.ToolDropFood, "2 Food", "Click or drag on the board to drop food pellets (2)."},
+		{engine.ToolSpawn, "3 Spawn", "Click on the board to spawn a module-appropriate entity (3)."},
+		{engine.ToolZap, "4 Zap", "Click a blob to zap, remove, or quarantine it (4)."},
+	}
+	btnW := 66
+	if stage.Dx() < 340 {
+		btnW = 54
+	}
+	const gap = 4
+	const pad = 4
+	const btnH = 22
+	totalW := len(tools)*btnW + (len(tools)-1)*gap + pad*2
+	totalH := btnH + pad*2
+	x := stage.Min.X + (stage.Dx()-totalW)/2
+	y := stage.Max.Y - totalH - 8
+	if y < stage.Min.Y+26 {
+		return image.Rectangle{}
+	}
+	barRect := image.Rect(x, y, x+totalW, y+totalH)
+	render.FillRoundRect(dst, float32(barRect.Min.X), float32(barRect.Min.Y), float32(barRect.Dx()), float32(barRect.Dy()), 10, render.WithAlpha(a.th.PanelAlt, 0xEA))
+	render.StrokeRoundRect(dst, float32(barRect.Min.X), float32(barRect.Min.Y), float32(barRect.Dx()), float32(barRect.Dy()), 10, 1, render.WithAlpha(a.th.Border, 0xD0))
+
+	bx := x + pad
+	by := y + pad
+	for _, item := range tools {
+		r := image.Rect(bx, by, bx+btnW, by+btnH)
+		style := buttonGhost
+		if a.tool == item.tool {
+			if item.tool == engine.ToolZap {
+				style = buttonDanger
+			} else {
+				style = buttonAccent
+			}
+		}
+		if a.tk.button(dst, fmt.Sprintf("godtool-%d-%d", index, item.tool), r, item.label, style) {
+			a.setTool(item.tool)
+		}
+		if a.tk.hover(r) {
+			a.tk.noteTooltip(item.tip)
+		}
+		bx += btnW + gap
+	}
+	return barRect
 }
