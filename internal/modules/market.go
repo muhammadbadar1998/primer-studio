@@ -455,3 +455,56 @@ func (m *Market) Visual(w *engine.World, a *engine.Agent) engine.AgentVisual {
 func (m *Market) Overlays(w *engine.World) []engine.Overlay {
 	return []engine.Overlay{{Kind: engine.OverlayPlaza, X: w.Bounds / 2, Y: w.Bounds / 2, Radius: engine.Float(m.params, "plaza_radius", 90), Color: engine.RoleYellow, Label: "Market plaza"}}
 }
+
+func (m *Market) Story(w *engine.World) engine.StageStory {
+	buyers, sellers, paired := 0, 0, 0
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		if !a.Alive {
+			continue
+		}
+		if a.Kind == 0 {
+			buyers++
+			if a.Partner != 0 {
+				paired++
+			}
+		} else {
+			sellers++
+		}
+	}
+	phase := "Entering Plaza"
+	if m.attempts > 0 && m.attempts < paired {
+		phase = "Double Auction"
+	} else if paired > 0 && m.attempts >= paired {
+		phase = "Market Cleared"
+	}
+	p := m.params
+	prefix := ""
+	if ceiling := engine.Float(p, "price_ceiling", 0); ceiling > 0 {
+		prefix = fmt.Sprintf("Ceiling $%.0f · ", ceiling)
+	} else if floor := engine.Float(p, "price_floor", 0); floor > 0 {
+		prefix = fmt.Sprintf("Floor $%.0f · ", floor)
+	} else if tax := engine.Float(p, "tax", 0); tax != 0 {
+		prefix = fmt.Sprintf("Tax %+.1f · ", tax)
+	}
+	noDeal := max(0, m.attempts-m.trades)
+	summary := fmt.Sprintf("%d/%d pairs met · %d no-deal", m.attempts, paired, noDeal)
+	if m.trades > 0 {
+		summary = fmt.Sprintf("%d trades · %d no-deal · avg $%.1f", m.trades, noDeal, m.priceSum/float64(m.trades))
+	}
+	return engine.StageStory{
+		Phase:   phase,
+		Summary: prefix + summary,
+		Legend: []engine.LegendItem{
+			{Label: "Buyer", Detail: "bids up to willingness to pay (WTP)", Role: engine.RolePrimary, Swatch: engine.SwatchBlob, Count: buyers, HasCount: true},
+			{Label: "Seller", Detail: "asks above marginal cost (MC)", Role: engine.RoleSecondary, Accessory: engine.AccessoryCrown, Swatch: engine.SwatchBlob, Count: sellers, HasCount: true},
+		},
+	}
+}
+
+func (m *Market) BriefLabel(w *engine.World, a *engine.Agent) string {
+	if a.Kind == 0 {
+		return fmt.Sprintf("Buyer #%d · bid %.0f (WTP %.0f)", a.ID, a.Bid, a.WTP)
+	}
+	return fmt.Sprintf("Seller #%d · ask %.0f (MC %.0f)", a.ID, a.Ask, a.MC)
+}

@@ -465,3 +465,55 @@ func (m *Epidemic) Overlays(w *engine.World) []engine.Overlay {
 	}
 	return out
 }
+
+func (m *Epidemic) Story(w *engine.World) engine.StageStory {
+	var counts [4]int
+	quar := 0
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		if !a.Alive {
+			continue
+		}
+		if a.InfectionState >= 0 && a.InfectionState < 4 {
+			counts[a.InfectionState]++
+		}
+		if a.Quarantined {
+			quar++
+		}
+	}
+	quarantine := engine.Bool(m.params, "quarantine", false)
+	distancing := engine.Float(m.params, "distancing", 0)
+	phase := "Active Spread"
+	switch {
+	case counts[StateI] == 0 && counts[StateE] == 0:
+		phase = "Outbreak Ended"
+	case quarantine:
+		phase = "Quarantine Active"
+	case distancing > 0:
+		phase = "Social Distancing"
+	}
+	legend := []engine.LegendItem{
+		{Label: "Susceptible", Detail: "can be infected on contact", Role: engine.RolePrimary, Swatch: engine.SwatchBlob, Count: counts[StateS], HasCount: true},
+		{Label: "Exposed", Detail: "incubating, not yet infectious", Role: engine.RoleYellow, Ring: engine.RingExposed, Swatch: engine.SwatchBlob, Count: counts[StateE], HasCount: true},
+		{Label: "Infectious", Detail: "spreads within contact radius", Role: engine.RoleAlert, Ring: engine.RingInfected, Swatch: engine.SwatchBlob, Count: counts[StateI], HasCount: true},
+		{Label: "Recovered", Detail: "temporarily immune", Role: engine.RoleTertiary, Ring: engine.RingRecovered, Swatch: engine.SwatchBlob, Count: counts[StateR], HasCount: true},
+	}
+	if quarantine || quar > 0 {
+		legend = append(legend, engine.LegendItem{Label: "Quarantined", Detail: "isolated from transmission", Role: engine.RoleYellow, Ring: engine.RingQuarantine, Swatch: engine.SwatchRing, Count: quar, HasCount: true})
+	}
+	return engine.StageStory{
+		Phase:   phase,
+		Summary: fmt.Sprintf("Rt %.2f · %d active · %d dead", m.rt, counts[StateI]+counts[StateE], m.dead),
+		Legend:  legend,
+	}
+}
+
+func (m *Epidemic) BriefLabel(w *engine.World, a *engine.Agent) string {
+	if a.Quarantined {
+		return fmt.Sprintf("Quarantined #%d · C%d", a.ID, a.Community)
+	}
+	if a.InfectionState == StateI && !a.Symptomatic {
+		return fmt.Sprintf("Infectious (asymp) #%d · C%d", a.ID, a.Community)
+	}
+	return fmt.Sprintf("%s #%d · C%d", StateName(a.InfectionState), a.ID, a.Community)
+}

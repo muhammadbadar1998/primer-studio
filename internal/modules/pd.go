@@ -517,3 +517,86 @@ func (m *PD) Overlays(w *engine.World) []engine.Overlay {
 	}
 	return out
 }
+
+func (m *PD) Story(w *engine.World) engine.StageStory {
+	var counts [7]int
+	paired, played := 0, 0
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		if !a.Alive {
+			continue
+		}
+		if a.Strategy >= 0 && a.Strategy < len(counts) {
+			counts[a.Strategy]++
+		}
+		if a.Partner != 0 {
+			paired++
+			if a.Traded {
+				played++
+			}
+		}
+	}
+	phase := "Heading to Trees"
+	if played > 0 && played < paired {
+		phase = "Playing Rounds"
+	} else if paired > 0 && played >= paired {
+		phase = "Rounds Complete"
+	}
+	summary := fmt.Sprintf("%d pairs heading to %d trees", paired/2, len(m.trees))
+	if m.totalActions > 0 {
+		coop := 100 * float64(m.coopActions) / float64(m.totalActions)
+		summary = fmt.Sprintf("%.0f%% coop · %d/%d pairs played", coop, played/2, paired/2)
+	}
+	roles := [7]engine.Role{engine.RoleTertiary, engine.RoleAlert, engine.RolePrimary, engine.RoleSky, engine.RolePurple, engine.RoleYellow, engine.RoleNeutral}
+	accs := [7]engine.Accessory{engine.AccessoryHalo, engine.AccessoryHorns, engine.AccessoryNone, engine.AccessoryHalo, engine.AccessoryNone, engine.AccessoryNone, engine.AccessoryNone}
+	details := [7]string{
+		"always cooperates",
+		"always defects",
+		"mirrors partner's last move",
+		"forgives some defections",
+		"defects forever after betrayal",
+		"win-stay, lose-shift",
+		"50/50 random move",
+	}
+	legend := make([]engine.LegendItem, 0, 7)
+	for s := 0; s < 7; s++ {
+		if counts[s] == 0 {
+			continue
+		}
+		legend = append(legend, engine.LegendItem{
+			Label:     StrategyName(s),
+			Detail:    details[s],
+			Role:      roles[s],
+			Accessory: accs[s],
+			Swatch:    engine.SwatchBlob,
+			Count:     counts[s],
+			HasCount:  true,
+		})
+	}
+	if len(m.trees) > 0 {
+		legend = append(legend, engine.LegendItem{
+			Label:    "Meeting tree",
+			Detail:   "pairs gather here to play",
+			Role:     engine.RoleTertiary,
+			Swatch:   engine.SwatchFoodTree,
+			Count:    len(m.trees),
+			HasCount: true,
+		})
+	}
+	return engine.StageStory{
+		Phase:   phase,
+		Summary: summary,
+		Legend:  legend,
+	}
+}
+
+func (m *PD) BriefLabel(w *engine.World, a *engine.Agent) string {
+	if a.Traded {
+		act := "D"
+		if a.LastOwnAction == ActionCooperate {
+			act = "C"
+		}
+		return fmt.Sprintf("%s #%d · pay %.1f · %s", StrategyName(a.Strategy), a.ID, a.DailyPayoff, act)
+	}
+	return fmt.Sprintf("%s #%d · pay %.1f", StrategyName(a.Strategy), a.ID, a.DailyPayoff)
+}

@@ -597,6 +597,44 @@ type AgentVisual struct {
 	Alpha     float32
 }
 
+// LegendSwatch classifies the miniature icon drawn beside a stage legend row.
+type LegendSwatch uint8
+
+const (
+	SwatchBlob LegendSwatch = iota
+	SwatchFoodPellet
+	SwatchFoodPair
+	SwatchFoodTree
+	SwatchRing
+)
+
+// LegendItem is one row in the on-stage visual key.
+type LegendItem struct {
+	Label     string
+	Detail    string
+	Role      Role
+	Accessory Accessory
+	Ring      StatusRing
+	Swatch    LegendSwatch
+	Count     int
+	HasCount  bool
+}
+
+// StageStory describes the current simulation phase, a concise live summary,
+// and the visual legend matching what is rendered on the arena.
+type StageStory struct {
+	Phase   string
+	Summary string
+	Legend  []LegendItem
+}
+
+// Storyteller is an optional module capability providing on-stage legend,
+// phase storytelling, and per-agent hover labels.
+type Storyteller interface {
+	Story(*World) StageStory
+	BriefLabel(*World, *Agent) string
+}
+
 type OverlayKind uint8
 
 const (

@@ -244,9 +244,9 @@ func (a *App) cutoff(s *side) int {
 func chartPlot(content image.Rectangle) render.Plot {
 	return render.Plot{
 		X: float64(content.Min.X) + 46,
-		Y: float64(content.Min.Y) + 26,
+		Y: float64(content.Min.Y) + render.ChartTopPad,
 		W: float64(content.Dx()) - 62,
-		H: float64(content.Dy()) - 48,
+		H: float64(content.Dy()) - render.ChartTopPad - render.ChartBottomPad,
 	}
 }
 
@@ -531,7 +531,12 @@ func (a *App) chartMarket(dst *ebiten.Image, content image.Rectangle, s *side) {
 		return
 	}
 	leftW := float64(content.Dx()) * 0.54
-	pricePlot := render.Plot{X: float64(content.Min.X) + 46, Y: float64(content.Min.Y) + 26, W: leftW - 62, H: float64(content.Dy()) - 48}
+	pricePlot := render.Plot{
+		X: float64(content.Min.X) + 46,
+		Y: float64(content.Min.Y) + render.ChartTopPad,
+		W: leftW - 62,
+		H: float64(content.Dy()) - render.ChartTopPad - render.ChartBottomPad,
+	}
 	buckets := max(80, int(pricePlot.W)/2)
 	idx := chartmath.DownsampleMinMaxFunc(len(days), buckets, func(i int) float64 {
 		v, _ := days[i].Value("price")
@@ -634,7 +639,7 @@ func (a *App) chartMarket(dst *ebiten.Image, content image.Rectangle, s *side) {
 	a.tk.txt.Draw(dst, fmt.Sprintf("Rev %s", formatFloat(m.Revenue)), rightX, y+36, 10, a.th.Muted, false, true)
 
 	if showCurves {
-		a.drawMarketCurves(dst, s, rightX+barW+36, float64(content.Min.Y)+26, float64(content.Max.X)-(rightX+barW+36)-8, float64(content.Dy())-48, m, ceiling, floor)
+		a.drawMarketCurves(dst, s, rightX+barW+36, float64(content.Min.Y)+render.ChartTopPad, float64(content.Max.X)-(rightX+barW+36)-10, float64(content.Dy())-render.ChartTopPad-render.ChartBottomPad, m, ceiling, floor)
 	}
 }
 
@@ -698,8 +703,8 @@ func (a *App) chartEpidemic(dst *ebiten.Image, content image.Rectangle, s *side)
 		a.drawEmpty(dst, content, "Run a day to collect epidemic telemetry.")
 		return
 	}
-	upperH := float64(content.Dy()) * 0.56
-	top := render.Plot{X: float64(content.Min.X) + 46, Y: float64(content.Min.Y) + 26, W: float64(content.Dx()) - 62, H: upperH - 26}
+	upperH := float64(content.Dy()) * 0.52
+	top := render.Plot{X: float64(content.Min.X) + 46, Y: float64(content.Min.Y) + render.ChartTopPad, W: float64(content.Dx()) - 62, H: upperH - render.ChartTopPad - 18}
 	buckets := max(80, int(top.W)/2)
 	topIdx := chartmath.DownsampleMinMaxFunc(len(days), buckets, func(i int) float64 {
 		return float64(days[i].Group("i"))
@@ -719,10 +724,10 @@ func (a *App) chartEpidemic(dst *ebiten.Image, content image.Rectangle, s *side)
 	maxY := stackedMax(series) * 1.08
 	xsTop := dayNumbers(topDs)
 	a.chartHeader(dst, content, "Compartments", series)
-	render.DrawFrame(dst, a.th, a.tk.txt, top, "", "Day", "", float64(xsTop[0]), float64(xsTop[len(xsTop)-1]), 0, maxY)
+	render.DrawFrame(dst, a.th, a.tk.txt, top, "", "", "", float64(xsTop[0]), float64(xsTop[len(xsTop)-1]), 0, maxY)
 	render.DrawStackedAreas(plotClip(dst, top), a.th, a.tk.txt, top, xsTop, series, float64(xsTop[len(xsTop)-1]))
 
-	bottom := render.Plot{X: float64(content.Min.X) + 46, Y: float64(content.Min.Y) + upperH + 20, W: float64(content.Dx()) - 62, H: float64(content.Dy()) - upperH - 44}
+	bottom := render.Plot{X: float64(content.Min.X) + 46, Y: float64(content.Min.Y) + upperH + 12, W: float64(content.Dx()) - 62, H: float64(content.Dy()) - upperH - 12 - render.ChartBottomPad}
 	if bottom.H > 30 {
 		rtIdx := chartmath.DownsampleMinMaxFunc(len(days), buckets, func(i int) float64 {
 			v, _ := days[i].Value("rt")
@@ -752,7 +757,7 @@ func (a *App) chartEpidemic(dst *ebiten.Image, content image.Rectangle, s *side)
 				}
 			}
 		}
-		render.DrawFrame(dst, a.th, a.tk.txt, bottom, "", "Day", "", float64(xsRt[0]), float64(xsRt[len(xsRt)-1]), 0, maxRt)
+		render.DrawFrame(dst, a.th, a.tk.txt, bottom, "", "Day", "Rt", float64(xsRt[0]), float64(xsRt[len(xsRt)-1]), 0, maxRt)
 		clip := plotClip(dst, bottom)
 		render.DrawSeries(clip, bottom, zipPoints(xsRt, rt), float64(xsRt[0]), float64(xsRt[len(xsRt)-1]), 0, maxRt, a.th.Role(engine.RoleSecondary), 1.6, false)
 		render.DrawReferenceLine(dst, a.th, a.tk.txt, bottom, 1, 0, maxRt, a.th.Role(engine.RoleAlert), "threshold")
@@ -768,8 +773,8 @@ func (a *App) chartAltruism(dst *ebiten.Image, content image.Rectangle, s *side)
 		a.drawEmpty(dst, content, "Run a day to collect altruism telemetry.")
 		return
 	}
-	upperH := float64(content.Dy()) * 0.54
-	top := render.Plot{X: float64(content.Min.X) + 46, Y: float64(content.Min.Y) + 26, W: float64(content.Dx()) - 62, H: upperH - 26}
+	upperH := float64(content.Dy()) * 0.52
+	top := render.Plot{X: float64(content.Min.X) + 46, Y: float64(content.Min.Y) + render.ChartTopPad, W: float64(content.Dx()) - 62, H: upperH - render.ChartTopPad - 18}
 	buckets := max(80, int(top.W)/2)
 	topIdx := chartmath.DownsampleMinMaxFunc(len(days), buckets, func(i int) float64 {
 		return float64(days[i].Group("altruist"))
@@ -788,10 +793,10 @@ func (a *App) chartAltruism(dst *ebiten.Image, content image.Rectangle, s *side)
 	maxY := stackedMax(series) * 1.08
 	xsTop := dayNumbers(topDs)
 	a.chartHeader(dst, content, "Altruists and signal bearers", series)
-	render.DrawFrame(dst, a.th, a.tk.txt, top, "", "Day", "", float64(xsTop[0]), float64(xsTop[len(xsTop)-1]), 0, maxY)
+	render.DrawFrame(dst, a.th, a.tk.txt, top, "", "", "", float64(xsTop[0]), float64(xsTop[len(xsTop)-1]), 0, maxY)
 	render.DrawStackedAreas(plotClip(dst, top), a.th, a.tk.txt, top, xsTop, series, float64(xsTop[len(xsTop)-1]))
 
-	bottom := render.Plot{X: float64(content.Min.X) + 46, Y: float64(content.Min.Y) + upperH + 20, W: float64(content.Dx()) - 62, H: float64(content.Dy()) - upperH - 44}
+	bottom := render.Plot{X: float64(content.Min.X) + 46, Y: float64(content.Min.Y) + upperH + 12, W: float64(content.Dx()) - 62, H: float64(content.Dy()) - upperH - 12 - render.ChartBottomPad}
 	if bottom.H > 30 {
 		hamIdx := chartmath.DownsampleMinMaxFunc(len(days), buckets, func(i int) float64 {
 			v, _ := days[i].Value("hamilton")
@@ -801,7 +806,7 @@ func (a *App) chartAltruism(dst *ebiten.Image, content image.Rectangle, s *side)
 		ham := metricSeries(hamDs, "hamilton")
 		xsHam := dayNumbers(hamDs)
 		lo, hi := chartmath.FitRange(minValues(ham), maxValues(ham))
-		render.DrawFrame(dst, a.th, a.tk.txt, bottom, "", "Day", "", float64(xsHam[0]), float64(xsHam[len(xsHam)-1]), lo, hi)
+		render.DrawFrame(dst, a.th, a.tk.txt, bottom, "", "Day", "rB − C", float64(xsHam[0]), float64(xsHam[len(xsHam)-1]), lo, hi)
 		clip := plotClip(dst, bottom)
 		render.DrawSeries(clip, bottom, zipPoints(xsHam, ham), float64(xsHam[0]), float64(xsHam[len(xsHam)-1]), lo, hi, a.th.Role(engine.RolePrimary), 1.6, false)
 		render.DrawReferenceLine(dst, a.th, a.tk.txt, bottom, 0, lo, hi, a.th.Muted, "zero")

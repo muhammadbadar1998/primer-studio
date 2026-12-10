@@ -28,6 +28,8 @@ type side struct {
 	label      string
 	fitPending bool
 	lastBoard  image.Rectangle
+	hudRect    image.Rectangle
+	legendRect image.Rectangle
 
 	telCache []engine.Telemetry
 	telKey   telemetryCacheKey
@@ -104,6 +106,7 @@ type App struct {
 	analyticsExpanded bool
 	analyticsTab      string
 	inspectorOpen     bool
+	legendOpen        bool
 	debugHUD          bool
 	showSense         bool
 
@@ -183,6 +186,7 @@ func NewApp() *App {
 		providerErr:       "",
 		sidebarCollapsed:  false,
 		analyticsExpanded: false,
+		legendOpen:        true,
 	}
 	a.tk = newToolkit(a.txt)
 	if p, err := storage.NewProvider(); err != nil {
@@ -408,6 +412,8 @@ func (a *App) handleShortcuts(in Input) {
 		a.analyticsOpen = !a.analyticsOpen
 	case just(ebiten.KeyI):
 		a.inspectorOpen = !a.inspectorOpen
+	case just(ebiten.KeyL):
+		a.legendOpen = !a.legendOpen
 	case just(ebiten.KeyT):
 		a.toggleTheme()
 	case just(ebiten.KeyF3):

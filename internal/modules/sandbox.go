@@ -578,3 +578,127 @@ func (m *Sandbox) Visual(w *engine.World, a *engine.Agent) engine.AgentVisual {
 }
 
 func (m *Sandbox) Overlays(w *engine.World) []engine.Overlay { return m.natural.Overlays(w) }
+
+func (m *Sandbox) Story(w *engine.World) engine.StageStory {
+	story := m.natural.Story(w)
+	foodLeft := 0
+	for i := range w.Foods {
+		if w.Foods[i].Amount > 0 {
+			foodLeft++
+		}
+	}
+	switch m.layer {
+	case "hawk_dove":
+		hawks, doves := 0, 0
+		for i := range w.Agents {
+			if !w.Agents[i].Alive {
+				continue
+			}
+			if w.Agents[i].Strategy == 0 {
+				hawks++
+			} else {
+				doves++
+			}
+		}
+		story.Legend = []engine.LegendItem{
+			{Label: "Hawk", Detail: "fights in social contests", Role: engine.RoleAlert, Accessory: engine.AccessoryCrest, Swatch: engine.SwatchBlob, Count: hawks, HasCount: true},
+			{Label: "Dove", Detail: "shares in social contests", Role: engine.RoleSky, Swatch: engine.SwatchBlob, Count: doves, HasCount: true},
+			{Label: "Food pellet", Detail: "foraged for survival & growth", Role: engine.RoleTertiary, Swatch: engine.SwatchFoodPellet, Count: foodLeft, HasCount: true},
+		}
+	case "repeated_pd":
+		coop, defect := 0, 0
+		for i := range w.Agents {
+			if !w.Agents[i].Alive {
+				continue
+			}
+			if w.Agents[i].Strategy == 1 {
+				coop++
+			} else {
+				defect++
+			}
+		}
+		story.Legend = []engine.LegendItem{
+			{Label: "Cooperator", Detail: "cooperates in social rounds", Role: engine.RoleTertiary, Swatch: engine.SwatchBlob, Count: coop, HasCount: true},
+			{Label: "Defector", Detail: "defects in social rounds", Role: engine.RoleAlert, Swatch: engine.SwatchBlob, Count: defect, HasCount: true},
+			{Label: "Food pellet", Detail: "foraged for survival & growth", Role: engine.RoleTertiary, Swatch: engine.SwatchFoodPellet, Count: foodLeft, HasCount: true},
+		}
+	case "green_beard_kin":
+		trueBeard, fakeBeard, altruistNoBeard, selfishNoBeard := 0, 0, 0, 0
+		for i := range w.Agents {
+			a := &w.Agents[i]
+			if !a.Alive {
+				continue
+			}
+			switch {
+			case a.AltruismGene == 1 && a.TagGene == 1:
+				trueBeard++
+			case a.AltruismGene == 0 && a.TagGene == 1:
+				fakeBeard++
+			case a.AltruismGene == 1 && a.TagGene == 0:
+				altruistNoBeard++
+			default:
+				selfishNoBeard++
+			}
+		}
+		story.Legend = []engine.LegendItem{
+			{Label: "True Beard", Detail: "helps same-tag neighbors", Role: engine.RoleTertiary, Accessory: engine.AccessoryBeard, Swatch: engine.SwatchBlob, Count: trueBeard, HasCount: true},
+			{Label: "Fake Beard", Detail: "carries tag without helping", Role: engine.RolePrimary, Accessory: engine.AccessoryBeard, Swatch: engine.SwatchBlob, Count: fakeBeard, HasCount: true},
+			{Label: "Altruist", Detail: "helps without beard", Role: engine.RoleTertiary, Accessory: engine.AccessoryHalo, Swatch: engine.SwatchBlob, Count: altruistNoBeard, HasCount: true},
+			{Label: "Selfish", Detail: "forages independently", Role: engine.RolePrimary, Swatch: engine.SwatchBlob, Count: selfishNoBeard, HasCount: true},
+			{Label: "Food pellet", Detail: "foraged for survival & growth", Role: engine.RoleTertiary, Swatch: engine.SwatchFoodPellet, Count: foodLeft, HasCount: true},
+		}
+	}
+	if m.sir {
+		inf, rec := 0, 0
+		for i := range w.Agents {
+			a := &w.Agents[i]
+			if !a.Alive {
+				continue
+			}
+			if a.InfectionState == StateI {
+				inf++
+			} else if a.InfectionState == StateR {
+				rec++
+			}
+		}
+		story.Summary = fmt.Sprintf("%s · %d infectious", story.Summary, inf)
+		story.Legend = append(story.Legend,
+			engine.LegendItem{Label: "Infectious", Detail: "SIR overlay active carrier", Role: engine.RoleAlert, Ring: engine.RingInfected, Swatch: engine.SwatchRing, Count: inf, HasCount: true},
+			engine.LegendItem{Label: "Recovered", Detail: "SIR overlay immune", Role: engine.RoleTertiary, Ring: engine.RingRecovered, Swatch: engine.SwatchRing, Count: rec, HasCount: true},
+		)
+	}
+	return story
+}
+
+func (m *Sandbox) BriefLabel(w *engine.World, a *engine.Agent) string {
+	base := m.natural.BriefLabel(w, a)
+	switch m.layer {
+	case "hawk_dove":
+		role := "Dove"
+		if a.Strategy == 0 {
+			role = "Hawk"
+		}
+		base = fmt.Sprintf("%s #%d · %.0f food · E %.0f", role, a.ID, a.Food, a.Energy)
+	case "repeated_pd":
+		role := "Defector"
+		if a.Strategy == 1 {
+			role = "Cooperator"
+		}
+		base = fmt.Sprintf("%s #%d · %.0f food · E %.0f", role, a.ID, a.Food, a.Energy)
+	case "green_beard_kin":
+		role := "Selfish"
+		switch {
+		case a.AltruismGene == 1 && a.TagGene == 1:
+			role = "True Beard"
+		case a.AltruismGene == 0 && a.TagGene == 1:
+			role = "Fake Beard"
+		case a.AltruismGene == 1:
+			role = "Altruist"
+		}
+		base = fmt.Sprintf("%s #%d · %.0f food · E %.0f", role, a.ID, a.Food, a.Energy)
+	}
+	if m.sir && a.InfectionState != StateS {
+		base += " · " + StateName(a.InfectionState)
+	}
+	return base
+}

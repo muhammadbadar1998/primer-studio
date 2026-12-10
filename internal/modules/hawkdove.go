@@ -393,3 +393,49 @@ func (m *HawkDove) Visual(w *engine.World, a *engine.Agent) engine.AgentVisual {
 }
 
 func (m *HawkDove) Overlays(w *engine.World) []engine.Overlay { return nil }
+
+func (m *HawkDove) Story(w *engine.World) engine.StageStory {
+	loneWait := engine.Float(m.params, "lone_wait", 0.65)
+	phase := "Seeking Food Pairs"
+	if w.DayProgress() >= loneWait {
+		phase = "Lone Foraging"
+	} else if m.contests > 0 {
+		phase = "Contests Active"
+	}
+	hawks, doves := 0, 0
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		if !a.Alive {
+			continue
+		}
+		if a.Strategy == 0 {
+			hawks++
+		} else {
+			doves++
+		}
+	}
+	pairsLeft := 0
+	for i := range w.Foods {
+		f := &w.Foods[i]
+		if !f.Resolved && f.Amount > 0 {
+			pairsLeft++
+		}
+	}
+	return engine.StageStory{
+		Phase:   phase,
+		Summary: fmt.Sprintf("%d contests · %d pairs left · ESS %.0f%% H", m.contests, pairsLeft, m.MatrixESS()*100),
+		Legend: []engine.LegendItem{
+			{Label: "Hawk", Detail: "fights for food; risks injury C", Role: engine.RoleAlert, Accessory: engine.AccessoryCrest, Swatch: engine.SwatchBlob, Count: hawks, HasCount: true},
+			{Label: "Dove", Detail: "shares peacefully; yields to hawks", Role: engine.RoleSky, Swatch: engine.SwatchBlob, Count: doves, HasCount: true},
+			{Label: "Food pair", Detail: "contested by up to two blobs", Role: engine.RoleYellow, Swatch: engine.SwatchFoodPair, Count: pairsLeft, HasCount: true},
+		},
+	}
+}
+
+func (m *HawkDove) BriefLabel(w *engine.World, a *engine.Agent) string {
+	role := "Dove"
+	if a.Strategy == 0 {
+		role = "Hawk"
+	}
+	return fmt.Sprintf("%s #%d · food %.1f", role, a.ID, a.Food)
+}
