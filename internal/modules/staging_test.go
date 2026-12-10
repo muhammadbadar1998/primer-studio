@@ -8,20 +8,28 @@ import (
 	"github.com/muhammadbadar1998/primer-studio/internal/engine"
 )
 
-func TestNaturalPerimeterStagingAndOverlays(t *testing.T) {
+func TestNaturalBoardStagingAndOverlays(t *testing.T) {
 	w := engine.NewWorld(800, 300, engine.NewRNG(101))
 	m := NewNatural()
 	_ = m.SetParams(engine.Params{"food_distribution": "clusters", "cluster_count": 3})
 	m.Init(w)
+	minX, maxX := w.Bounds, 0.0
+	minY, maxY := w.Bounds, 0.0
 	for i := range w.Agents {
 		a := &w.Agents[i]
-		nearEdge := a.X <= 40 || a.X >= w.Bounds-40 || a.Y <= 40 || a.Y >= w.Bounds-40
-		if !nearEdge {
-			t.Fatalf("agent %d at (%.1f, %.1f) not staged on perimeter", a.ID, a.X, a.Y)
+		if a.X < 30 || a.X > w.Bounds-30 || a.Y < 30 || a.Y > w.Bounds-30 {
+			t.Fatalf("agent %d at (%.1f, %.1f) outside interior [30, %.0f]", a.ID, a.X, a.Y, w.Bounds-30)
 		}
 		if a.HomeX != a.X || a.HomeY != a.Y {
 			t.Fatalf("agent %d home mismatch", a.ID)
 		}
+		minX = math.Min(minX, a.X)
+		maxX = math.Max(maxX, a.X)
+		minY = math.Min(minY, a.Y)
+		maxY = math.Max(maxY, a.Y)
+	}
+	if maxX-minX < 0.65*w.Bounds || maxY-minY < 0.65*w.Bounds {
+		t.Fatalf("natural agents not spread across board: span (%.1f x %.1f)", maxX-minX, maxY-minY)
 	}
 	m.BeginDay(w)
 	for i := range w.Foods {
@@ -149,20 +157,44 @@ func TestMarketTwoSidedStagingAndStallSpread(t *testing.T) {
 	}
 }
 
-func TestHawkDovePerimeterAndFieldOverlay(t *testing.T) {
+func TestHawkDoveBoardStagingAndFieldOverlay(t *testing.T) {
 	w := engine.NewWorld(800, 300, engine.NewRNG(201))
 	m := NewHawkDove()
 	m.Init(w)
+	minX, maxX := w.Bounds, 0.0
+	minY, maxY := w.Bounds, 0.0
 	for i := range w.Agents {
 		a := &w.Agents[i]
-		nearEdge := a.X <= 40 || a.X >= w.Bounds-40 || a.Y <= 40 || a.Y >= w.Bounds-40
-		if !nearEdge {
-			t.Fatalf("hawk-dove agent %d at (%.1f, %.1f) not staged on perimeter", a.ID, a.X, a.Y)
+		if a.X < 30 || a.X > w.Bounds-30 || a.Y < 30 || a.Y > w.Bounds-30 {
+			t.Fatalf("hawk-dove agent %d at (%.1f, %.1f) outside interior [30, %.0f]", a.ID, a.X, a.Y, w.Bounds-30)
 		}
+		minX = math.Min(minX, a.X)
+		maxX = math.Max(maxX, a.X)
+		minY = math.Min(minY, a.Y)
+		maxY = math.Max(maxY, a.Y)
+	}
+	if maxX-minX < 0.65*w.Bounds || maxY-minY < 0.65*w.Bounds {
+		t.Fatalf("hawk-dove agents not spread across board: span (%.1f x %.1f)", maxX-minX, maxY-minY)
 	}
 	overlays := m.Overlays(w)
 	if len(overlays) == 0 || overlays[0].Kind != engine.OverlayRect {
 		t.Fatalf("expected contest field OverlayRect, got %+v", overlays)
+	}
+}
+
+func TestSteerArrivalBrakingStopsWithoutVibration(t *testing.T) {
+	a := engine.Agent{ID: 1, X: 100, Y: 100}
+	for tick := 0; tick < 80; tick++ {
+		Steer(&a, 120, 100, 1.8)
+		if a.X > 120.5 {
+			t.Fatalf("tick %d overshot target: X=%.3f", tick, a.X)
+		}
+	}
+	if math.Hypot(a.X-120, a.Y-100) > 0.01 {
+		t.Fatalf("agent did not settle at (120, 100): (%.4f, %.4f)", a.X, a.Y)
+	}
+	if a.VX != 0 || a.VY != 0 {
+		t.Fatalf("settled agent retained residual velocity: (%.4f, %.4f)", a.VX, a.VY)
 	}
 }
 

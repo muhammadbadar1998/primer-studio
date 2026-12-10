@@ -70,6 +70,32 @@ func PerimeterPoint(bounds, inset float64, idx, total int, rng *engine.RNG) (flo
 	return clamp(x, 4, bounds-4), clamp(y, 4, bounds-4)
 }
 
+// BoardGridPoint distributes total agents across an inset grid covering the
+// board interior with seeded per-cell jitter.
+func BoardGridPoint(bounds, margin float64, idx, total int, rng *engine.RNG) (float64, float64) {
+	if bounds <= 32 {
+		return bounds / 2, bounds / 2
+	}
+	margin = clamp(margin, 16, bounds*0.25)
+	if total <= 1 {
+		return bounds / 2, bounds / 2
+	}
+	span := math.Max(1, bounds-2*margin)
+	cols := max(1, int(math.Ceil(math.Sqrt(float64(total)))))
+	rows := max(1, (total+cols-1)/cols)
+	col := idx % cols
+	row := idx / cols
+	cellW := span / float64(cols)
+	cellH := span / float64(rows)
+	x := margin + (float64(col)+0.5)*cellW
+	y := margin + (float64(row)+0.5)*cellH
+	if rng != nil {
+		x += rng.Range(-0.28, 0.28) * cellW
+		y += rng.Range(-0.28, 0.28) * cellH
+	}
+	return clamp(x, margin*0.5, bounds-margin*0.5), clamp(y, margin*0.5, bounds-margin*0.5)
+}
+
 // Bound clamps an agent into the world and reflects its velocity.
 func Bound(a *engine.Agent, w *engine.World) {
 	if a.X < 0 {
@@ -90,24 +116,36 @@ func Bound(a *engine.Agent, w *engine.World) {
 	}
 }
 
-// Steer applies momentum-smoothed movement toward a target.
+// Steer applies momentum-smoothed movement toward a target with smooth arrival braking.
 func Steer(a *engine.Agent, tx, ty, maxStep float64) {
 	dx := tx - a.X
 	dy := ty - a.Y
 	d := math.Hypot(dx, dy)
-	if d > 1e-6 {
-		dx /= d
-		dy /= d
+	if d <= 0.35 || maxStep <= 0 {
+		a.X = tx
+		a.Y = ty
+		a.VX = 0
+		a.VY = 0
+		return
 	}
-	a.VX = a.VX*0.78 + dx*maxStep*0.34
-	a.VY = a.VY*0.78 + dy*maxStep*0.34
+	ux, uy := dx/d, dy/d
+	desired := maxStep
+	if arrive := maxStep * 4.5; d < arrive && arrive > 0 {
+		desired = maxStep * (d / arrive)
+	}
+	a.VX = a.VX*0.72 + ux*desired*0.36
+	a.VY = a.VY*0.72 + uy*desired*0.36
 	if sp := math.Hypot(a.VX, a.VY); sp > maxStep && sp > 0 {
 		a.VX = a.VX / sp * maxStep
 		a.VY = a.VY / sp * maxStep
 	}
+	if d < maxStep && math.Hypot(a.VX, a.VY) > d {
+		a.VX = dx * 0.5
+		a.VY = dy * 0.5
+	}
 	a.X += a.VX
 	a.Y += a.VY
-	if math.Hypot(a.VX, a.VY) > 1e-6 {
+	if math.Hypot(a.VX, a.VY) > 1e-4 {
 		a.Heading = math.Atan2(a.VY, a.VX)
 	}
 }

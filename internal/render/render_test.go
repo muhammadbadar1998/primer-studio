@@ -317,3 +317,47 @@ func TestNewbornPopScaleCurve(t *testing.T) {
 		t.Fatalf("expected elastic overshoot > 1.0, got peak=%v", peak)
 	}
 }
+
+func TestSoftSeparationOrderIndependentAndCalmBob(t *testing.T) {
+	if lift, frac := walkBob(10, 1, 0.25, 0, 10); lift != 0 || frac != 0 {
+		t.Fatalf("slow settling walkBob(0.25) = (%v, %v), want (0, 0)", lift, frac)
+	}
+
+	makeClump := func(reverse bool) []drawAgent {
+		out := make([]drawAgent, 5)
+		for i := 0; i < 5; i++ {
+			id := i + 1
+			if reverse {
+				id = 5 - i
+			}
+			out[i] = drawAgent{
+				a:      &engine.Agent{ID: id, Alive: true},
+				sx:     200,
+				sy:     200,
+				radius: 10,
+			}
+		}
+		return out
+	}
+
+	var a1, a2 Arena
+	fwd := makeClump(false)
+	rev := makeClump(true)
+	a1.separateDrawAgents(fwd, 0.5)
+	a2.separateDrawAgents(rev, 0.5)
+
+	byID := func(list []drawAgent) map[int][2]float32 {
+		m := make(map[int][2]float32, len(list))
+		for _, d := range list {
+			m[d.a.ID] = [2]float32{d.sx, d.sy}
+		}
+		return m
+	}
+	m1, m2 := byID(fwd), byID(rev)
+	for id, p1 := range m1 {
+		p2 := m2[id]
+		if math.Hypot(float64(p1[0]-p2[0]), float64(p1[1]-p2[1])) > 1e-4 {
+			t.Fatalf("Jacobi separation depended on slice order for ID %d: %v vs %v", id, p1, p2)
+		}
+	}
+}
