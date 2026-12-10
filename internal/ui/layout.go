@@ -14,13 +14,14 @@ const (
 )
 
 type layout struct {
-	W, H      float64
-	Top       image.Rectangle
-	Sidebar   image.Rectangle
-	Stage     image.Rectangle
-	Timeline  image.Rectangle
-	Analytics image.Rectangle
-	Inspector image.Rectangle
+	W, H         float64
+	Top          image.Rectangle
+	Sidebar      image.Rectangle
+	Stage        image.Rectangle
+	Timeline     image.Rectangle
+	Analytics    image.Rectangle
+	Inspector    image.Rectangle
+	ChartsButton image.Rectangle
 
 	Stages     [2]image.Rectangle
 	StageCount int
@@ -72,6 +73,8 @@ func computeLayout(w, h int, sidebarCollapsed, analyticsOpen, analyticsExpanded,
 	lay.Stage = image.Rect(centerLeft, topBarHeight+panelGap, centerRight, stageBottom)
 	if analyticsOpen {
 		lay.Analytics = image.Rect(centerLeft, analyticsTop, centerRight, analyticsBottom)
+	} else {
+		lay.ChartsButton = image.Rect(lay.Stage.Max.X-96, lay.Stage.Max.Y-30, lay.Stage.Max.X-10, lay.Stage.Max.Y-8)
 	}
 
 	lay.StageCount = 1
@@ -103,6 +106,9 @@ func computeLayout(w, h int, sidebarCollapsed, analyticsOpen, analyticsExpanded,
 
 func (l layout) overUI(x, y float64) bool {
 	if rectContains(l.Top, x, y) || rectContains(l.Sidebar, x, y) || rectContains(l.Timeline, x, y) || rectContains(l.Analytics, x, y) {
+		return true
+	}
+	if l.ChartsButton.Dx() > 0 && rectContains(l.ChartsButton, x, y) {
 		return true
 	}
 	if l.Inspector.Dx() > 0 && rectContains(l.Inspector, x, y) {

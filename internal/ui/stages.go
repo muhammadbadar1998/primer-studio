@@ -61,7 +61,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 			diagStyle = buttonAccent
 		}
 		diagLabel := fmt.Sprintf("%.0f FPS", a.fpsShown)
-		if a.tk.button(dst, "stage-diag", diagRect, diagLabel, diagStyle) {
+		if a.tk.button(dst, fmt.Sprintf("stage-diag-%d", i), diagRect, diagLabel, diagStyle) {
 			a.debugHUD = !a.debugHUD
 		}
 		if a.tk.hover(diagRect) {
@@ -82,7 +82,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 			s.fitPending = false
 		}
 
-		overlaysOpen := a.modal != modalNone || a.tk.menuBlocking() || a.tk.active != ""
+		overlaysOpen := a.modal != modalNone || a.tk.menuBlocking() || a.tk.active != "" || a.tk.inputBlocked()
 		posX, posY := a.in.MX, a.in.MY
 		inBoard := rectContains(board, posX, posY) && !lay.overUI(posX, posY) && !overlaysOpen
 		if !overlaysOpen && inBoard {
@@ -95,7 +95,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 				a.active = i
 			}
 			if a.in.WheelY != 0 {
-				factor := math.Pow(1.12, -a.in.WheelY)
+				factor := math.Pow(1.12, a.in.WheelY)
 				s.cam.ZoomAt(factor, posX, posY)
 			}
 		}
@@ -113,7 +113,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 			a.dragLastX = posX
 			a.dragLastY = posY
 		}
-		if a.dragActive && a.dragSide == i && a.in.JustUp {
+		if a.dragActive && a.dragSide == i && (!a.in.Down || a.in.JustUp) {
 			a.dragActive = false
 			if !a.dragMoved && inBoard {
 				a.clickReady = true
@@ -125,12 +125,15 @@ func (a *App) drawStages(dst *ebiten.Image) {
 
 		stats := stageStats{live: s.scrubbed < 0}
 		a.viewWorld(s, func(w *engine.World, m engine.Module, h *engine.History) {
-			a.board.Draw(dst, a.th, s.cam, w.Bounds)
-			render.DrawOverlays(dst, a.th, a.tk.txt, s.cam, m.Overlays(w))
-			a.food.Draw(dst, a.th, s.cam, w)
-			a.arena.DrawAgents(dst, a.th, a.tk.txt, s.cam, w, m, s.selectedID, s.hoverID, a.showSense)
-			a.effects.Draw(dst, a.th, s.cam, w)
-			render.DrawEvents(dst, a.th, a.tk.txt, s.cam, w, s.selectedID, s.hoverID)
+			if !board.Empty() {
+				stageDst := dst.SubImage(board).(*ebiten.Image)
+				a.board.Draw(stageDst, a.th, s.cam, w.Bounds)
+				render.DrawOverlays(stageDst, a.th, a.tk.txt, s.cam, m.Overlays(w))
+				a.food.Draw(stageDst, a.th, s.cam, w)
+				a.arena.DrawAgents(stageDst, a.th, a.tk.txt, s.cam, w, m, s.selectedID, s.hoverID, a.showSense)
+				a.effects.Draw(stageDst, a.th, s.cam, w)
+				render.DrawEvents(stageDst, a.th, a.tk.txt, s.cam, w, s.selectedID, s.hoverID)
+			}
 
 			stats.day = w.Day
 			stats.tickInDay = w.TickInDay
@@ -158,18 +161,20 @@ func (a *App) drawStages(dst *ebiten.Image) {
 			}
 
 			hover := 0
-			bestDist := math.MaxFloat64
-			for idx := range w.Agents {
-				agent := &w.Agents[idx]
-				if !agent.Alive {
-					continue
-				}
-				sx, sy := s.cam.WorldToScreen(agent.X, agent.Y)
-				d := math.Hypot(sx-posX, sy-posY)
-				radius := (3.4 + agent.Size*3.6) * s.cam.Zoom
-				if d <= math.Max(10, radius+5) && d < bestDist {
-					bestDist = d
-					hover = agent.ID
+			if inBoard {
+				bestDist := math.MaxFloat64
+				for idx := range w.Agents {
+					agent := &w.Agents[idx]
+					if !agent.Alive {
+						continue
+					}
+					sx, sy := s.cam.WorldToScreen(agent.X, agent.Y)
+					d := math.Hypot(sx-posX, sy-posY)
+					radius := math.Max(5.0, (5.2+agent.Size*5.2)*s.cam.Zoom)
+					if d <= math.Max(10, radius+5) && d < bestDist {
+						bestDist = d
+						hover = agent.ID
+					}
 				}
 			}
 			s.hoverID = hover
@@ -177,7 +182,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 			if a.clickReady && a.clickSide == i {
 				a.clickReady = false
 				best := 0
-				bestDist = math.MaxFloat64
+				bestDist := math.MaxFloat64
 				for idx := range w.Agents {
 					agent := &w.Agents[idx]
 					if !agent.Alive {
@@ -185,7 +190,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 					}
 					sx, sy := s.cam.WorldToScreen(agent.X, agent.Y)
 					d := math.Hypot(sx-a.clickX, sy-a.clickY)
-					radius := (3.4 + agent.Size*3.6) * s.cam.Zoom
+					radius := math.Max(5.0, (5.2+agent.Size*5.2)*s.cam.Zoom)
 					if d <= math.Max(13, radius+6) && d < bestDist {
 						bestDist = d
 						best = agent.ID
@@ -278,11 +283,18 @@ func (a *App) drawStageStats(dst *ebiten.Image, stage image.Rectangle, s *side, 
 
 	hint := "Drag to pan  ·  wheel to zoom  ·  click a blob"
 	hw, _ := a.tk.txt.Measure(hint, 10, false, false)
-	hintX := float64(stage.Max.X) - hw - 12
-	if !a.analyticsOpen {
-		hintX -= 100
+	hintRight := float64(stage.Max.X) - 12
+	if !a.analyticsOpen && a.lastLayout.ChartsButton.Dx() > 0 && stage.Max.X >= a.lastLayout.ChartsButton.Min.X {
+		hintRight = float64(a.lastLayout.ChartsButton.Min.X) - 10
 	}
-	a.tk.txt.Draw(dst, hint, hintX, float64(stage.Max.Y)-19, 10, a.th.Muted, false, false)
+	hintX := hintRight - hw
+	minHintX := float64(stage.Min.X) + 12
+	if a.debugHUD {
+		minHintX = float64(stage.Min.X) + 360
+	}
+	if hintX >= minHintX {
+		a.tk.txt.Draw(dst, hint, hintX, float64(stage.Max.Y)-19, 10, a.th.Muted, false, false)
+	}
 	_ = index
 }
 

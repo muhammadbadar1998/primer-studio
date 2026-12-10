@@ -36,6 +36,9 @@ func (a *App) drawSidebar(dst *ebiten.Image) {
 				style = buttonAccent
 			}
 			if a.tk.button(dst, fmt.Sprintf("rail-%d", i), rect, string(label[0]), style) {
+				if a.sidebarTab != i {
+					a.tk.scrolls["sidebar"] = 0
+				}
 				a.sidebarTab = i
 				a.sidebarCollapsed = false
 			}
@@ -56,6 +59,9 @@ func (a *App) drawSidebar(dst *ebiten.Image) {
 			style = buttonAccent
 		}
 		if a.tk.button(dst, fmt.Sprintf("sbtab-%d", i), rect, label, style) {
+			if a.sidebarTab != i {
+				a.tk.scrolls["sidebar"] = 0
+			}
 			a.sidebarTab = i
 		}
 	}
@@ -72,6 +78,7 @@ func (a *App) drawSidebar(dst *ebiten.Image) {
 	}
 	offset := a.tk.scroll("sidebar", content, total)
 	clip := dst.SubImage(content).(*ebiten.Image)
+	prevClip := a.tk.setClip(content)
 	y := float64(content.Min.Y) - offset
 	for _, item := range items {
 		if y+item.height < float64(content.Min.Y)-2 {
@@ -86,6 +93,7 @@ func (a *App) drawSidebar(dst *ebiten.Image) {
 		}
 		y += item.height
 	}
+	a.tk.setClip(prevClip)
 
 	if total > float64(content.Dy())+1 {
 		trackX := float32(content.Max.X) + 2
@@ -137,24 +145,33 @@ func (a *App) sidebarItems(s *side, x, width float64) []sidebarItem {
 			}})
 		}
 		items = append(items, sidebarItem{height: 8, draw: func(*ebiten.Image, float64) {}})
-		addSection("Run parameters")
-		section := ""
+		hasRunParams := false
 		for _, spec := range specs {
-			if spec.Group != "Presets" {
-				continue
+			if spec.Group == "Presets" && paramVisible(spec, params) {
+				hasRunParams = true
+				break
 			}
-			if !paramVisible(spec, params) {
-				continue
-			}
-			if spec.Section != section {
-				section = spec.Section
-				if section != "" {
-					addSection(section)
-				}
-			}
-			addSpec(spec)
 		}
-		items = append(items, sidebarItem{height: 8, draw: func(*ebiten.Image, float64) {}})
+		if hasRunParams {
+			addSection("Run parameters")
+			section := ""
+			for _, spec := range specs {
+				if spec.Group != "Presets" {
+					continue
+				}
+				if !paramVisible(spec, params) {
+					continue
+				}
+				if spec.Section != section {
+					section = spec.Section
+					if section != "" {
+						addSection(section)
+					}
+				}
+				addSpec(spec)
+			}
+			items = append(items, sidebarItem{height: 8, draw: func(*ebiten.Image, float64) {}})
+		}
 		addSection("Data")
 		items = append(items, sidebarItem{height: 28, draw: func(dst *ebiten.Image, y float64) {
 			rect := image.Rect(int(x), int(y)+3, int(x+width), int(y)+25)
@@ -213,6 +230,18 @@ func (a *App) sidebarItems(s *side, x, width float64) []sidebarItem {
 			}
 		}
 		addSpec(spec)
+	}
+	if a.sidebarTab == 4 && s.eng.Config().ModuleID == engine.ModuleMarket {
+		addSection("Actions")
+		items = append(items, sidebarItem{height: 32, draw: func(dst *ebiten.Image, y float64) {
+			rect := image.Rect(int(x), int(y)+2, int(x+width), int(y)+28)
+			if a.tk.button(dst, "action-supply-shock", rect, "Trigger Supply Shock", buttonDanger) {
+				a.triggerSupplyShock()
+			}
+			if a.tk.hover(rect) {
+				a.tk.noteTooltip("Multiply every seller's marginal cost by the shock multiplier on the next step.")
+			}
+		}})
 	}
 	if len(items) == 0 {
 		items = append(items, sidebarItem{height: 30, draw: func(dst *ebiten.Image, y float64) {
@@ -299,8 +328,8 @@ func (a *App) drawSpecControl(dst *ebiten.Image, s *side, spec engine.ParamSpec,
 		valueText := fmt.Sprintf(sliderFormat(spec), value)
 		vw, _ := a.tk.txt.Measure(valueText, 10, false, true)
 		a.tk.txt.Draw(dst, valueText, x+width-vw, y+1, 10, a.th.Muted, false, true)
-		rect := image.Rect(int(x), int(y)+14, int(x+width), int(y)+42)
-		newValue, changed, dragging, released := a.tk.slider(dst, "param/"+spec.Key, rect, value, spec.Min, spec.Max, spec.Step, sliderFormat(spec), tooltip)
+		rect := image.Rect(int(x), int(y)+18, int(x+width), int(y)+40)
+		newValue, changed, dragging, released := a.tk.slider(dst, "param/"+spec.Key, rect, value, spec.Min, spec.Max, spec.Step, tooltip)
 		if changed && (spec.Apply != engine.ApplyRestart || !dragging) {
 			a.applyParamValue(spec, newValue)
 		} else if released && spec.Apply == engine.ApplyRestart {
