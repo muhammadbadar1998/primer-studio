@@ -197,3 +197,22 @@ func TestNaturalBoundsAndTelemetry(t *testing.T) {
 		t.Fatal("missing histograms")
 	}
 }
+
+func TestNaturalFoodDoesNotAccumulateAcrossDays(t *testing.T) {
+	m := NewNatural()
+	if err := m.SetParams(engine.Params{"food_count": 60}); err != nil {
+		t.Fatal(err)
+	}
+	eng, err := engine.NewEngine(engine.Config{Seed: 31, TicksPerDay: 60, Bounds: 600}, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 15; i++ {
+		eng.StepDay()
+		eng.View(func(w *engine.World, _ engine.Module) {
+			if len(w.Foods) > 60 {
+				t.Fatalf("day %d food slice grew to %d (> 60)", w.Day, len(w.Foods))
+			}
+		})
+	}
+}

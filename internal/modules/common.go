@@ -267,11 +267,20 @@ func BaseCharts() []engine.ChartSpec {
 
 // PruneEmptyFood removes depleted resources and rebuilds the food index.
 func PruneEmptyFood(w *engine.World) {
+	oldLen := len(w.Foods)
 	dst := w.Foods[:0]
 	for _, f := range w.Foods {
 		if f.Amount > 0 {
 			dst = append(dst, f)
 		}
+	}
+	if len(dst) < oldLen {
+		clear(w.Foods[len(dst):oldLen])
+	}
+	if cap(dst) > 512 && len(dst)*4 < cap(dst) {
+		shrunk := make([]engine.FoodItem, len(dst), max(len(dst)*2, 64))
+		copy(shrunk, dst)
+		dst = shrunk
 	}
 	w.Foods = dst
 	w.RebuildFoodIndex()

@@ -107,6 +107,7 @@ func (e *Engine) stepTickLocked() {
 		tel := e.module.Telemetry(w)
 		tel.Day = w.Day
 		e.history.AddTelemetry(tel)
+		w.CompactDeadAgents()
 		w.Day++
 		w.TickInDay = 0
 		e.beginDayLocked()

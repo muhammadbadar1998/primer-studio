@@ -216,3 +216,76 @@ func TestSetParamsRestart(t *testing.T) {
 		t.Fatal("unknown parameter accepted")
 	}
 }
+
+func TestCompactDeadAgentsPreservesLiveOrderAndIndex(t *testing.T) {
+	w := NewWorld(400, 30, NewRNG(9))
+	var liveIDs []int
+	var deadIDs []int
+	for i := 0; i < 10; i++ {
+		idx := w.AddAgent(Agent{X: float64(i * 10), Y: 20})
+		id := w.Agents[idx].ID
+		if i%2 == 0 {
+			w.Agents[idx].Alive = false
+			deadIDs = append(deadIDs, id)
+		} else {
+			liveIDs = append(liveIDs, id)
+		}
+	}
+	removed := w.CompactDeadAgents()
+	if removed != len(deadIDs) {
+		t.Fatalf("removed = %d, want %d", removed, len(deadIDs))
+	}
+	if len(w.Agents) != len(liveIDs) || len(w.Index) != len(liveIDs) {
+		t.Fatalf("len(Agents)=%d len(Index)=%d, want %d", len(w.Agents), len(w.Index), len(liveIDs))
+	}
+	for i, wantID := range liveIDs {
+		if w.Agents[i].ID != wantID {
+			t.Fatalf("order[%d] = %d, want %d", i, w.Agents[i].ID, wantID)
+		}
+		if gotIdx, ok := w.Find(wantID); !ok || gotIdx != i {
+			t.Fatalf("Find(%d) = (%d, %v), want (%d, true)", wantID, gotIdx, ok, i)
+		}
+	}
+	for _, deadID := range deadIDs {
+		if _, ok := w.Find(deadID); ok {
+			t.Fatalf("Find(%d) succeeded after compaction", deadID)
+		}
+	}
+}
+
+func TestEngineCompactsDeadAgentsAcrossDays(t *testing.T) {
+	e := newTestEngine(t, 13)
+	for i := 0; i < 40; i++ {
+		e.StepDay()
+	}
+	e.View(func(w *World, _ Module) {
+		alive := w.AliveCount()
+		if len(w.Agents) != alive {
+			t.Fatalf("len(Agents)=%d, want AliveCount=%d", len(w.Agents), alive)
+		}
+		if len(w.Index) != alive {
+			t.Fatalf("len(Index)=%d, want AliveCount=%d", len(w.Index), alive)
+		}
+	})
+}
+
+func TestTurboRunsAndAllowsConcurrentReads(t *testing.T) {
+	e := newTestEngine(t, 21)
+	turbo := e.StartTurbo(25, nil)
+	for turbo.Running() {
+		e.View(func(w *World, _ Module) {
+			_ = w.AliveCount()
+		})
+	}
+	turbo.Wait()
+	if e.Day() != 25 {
+		t.Fatalf("turbo stopped at day %d, want 25", e.Day())
+	}
+
+	turbo2 := e.StartTurbo(5000, nil)
+	turbo2.Cancel()
+	turbo2.Wait()
+	if turbo2.Running() {
+		t.Fatal("turbo still running after Cancel+Wait")
+	}
+}

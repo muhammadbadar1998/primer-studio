@@ -148,10 +148,38 @@ func (m *Altruism) BeginDay(w *engine.World) {
 }
 
 func (m *Altruism) rebuildParents(w *engine.World) {
-	m.parents = make(map[int]int, len(w.Agents))
+	if m.parents == nil {
+		m.parents = make(map[int]int, len(w.Agents))
+	}
 	for i := range w.Agents {
 		m.parents[w.Agents[i].ID] = w.Agents[i].ParentID
 	}
+	if len(m.parents) > 4096 {
+		m.pruneParents(w)
+	}
+}
+
+func (m *Altruism) pruneParents(w *engine.World) {
+	depth := engine.Int(m.params, "kin_depth", 6)
+	keep := make(map[int]int, len(w.Agents)*2)
+	for i := range w.Agents {
+		if !w.Agents[i].Alive {
+			continue
+		}
+		cur := w.Agents[i].ID
+		for hop := 0; hop <= depth && cur != 0; hop++ {
+			if _, ok := keep[cur]; ok {
+				break
+			}
+			parent, ok := m.parents[cur]
+			if !ok {
+				break
+			}
+			keep[cur] = parent
+			cur = parent
+		}
+	}
+	m.parents = keep
 }
 
 func (m *Altruism) mutate(a *engine.Agent, rng *engine.RNG) {

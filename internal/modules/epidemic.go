@@ -46,6 +46,7 @@ type Epidemic struct {
 	rt         float64
 	vaccinated int
 	travelers  int
+	dead       int
 }
 
 func NewEpidemic() *Epidemic { return &Epidemic{params: engine.DefaultsOf(epidemicSpecs)} }
@@ -87,7 +88,7 @@ func (m *Epidemic) Init(w *engine.World) {
 		angle := 2 * math.Pi * float64(i) / float64(n)
 		m.centers = append(m.centers, [2]float64{cx + math.Cos(angle)*ring, cy + math.Sin(angle)*ring})
 	}
-	m.cumulative, m.peak, m.rt, m.vaccinated, m.travelers = 0, 0, 0, 0, 0
+	m.cumulative, m.peak, m.rt, m.vaccinated, m.travelers, m.dead = 0, 0, 0, 0, 0, 0
 	pop := engine.Int(p, "population", 200)
 	infected := engine.Int(p, "initial_infected", 5)
 	for i := 0; i < pop; i++ {
@@ -199,6 +200,7 @@ func (m *Epidemic) progress(w *engine.World, a *engine.Agent) {
 			if w.RNG.Float64() < engine.Float(p, "cfr", 0) {
 				a.InfectionState = StateD
 				a.Alive = false
+				m.dead++
 				w.DiedToday++
 				a.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogDied, Other: int32(a.ID)})
 				w.AddEvent(engine.EventDied, a.X, a.Y, 0, a.ID)
@@ -344,15 +346,13 @@ func StateName(state int) string {
 func (m *Epidemic) Telemetry(w *engine.World) engine.Telemetry {
 	t := engine.Telemetry{Population: w.AliveCount()}
 	counts := [5]int{}
+	counts[StateD] = m.dead
 	for i := range w.Agents {
 		a := &w.Agents[i]
 		if !a.Alive {
-			if a.InfectionState == StateD {
-				counts[StateD]++
-			}
 			continue
 		}
-		if a.InfectionState >= 0 && a.InfectionState < 5 {
+		if a.InfectionState >= 0 && a.InfectionState < StateD {
 			counts[a.InfectionState]++
 		}
 	}

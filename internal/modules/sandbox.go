@@ -452,15 +452,15 @@ func (m *Sandbox) Telemetry(w *engine.World) engine.Telemetry {
 	}
 	if m.sir {
 		counts := [5]int{}
+		counts[StateD] = m.sirDeaths
 		for i := range w.Agents {
 			a := &w.Agents[i]
 			if !a.Alive {
-				if a.InfectionState == StateD {
-					counts[StateD]++
-				}
 				continue
 			}
-			counts[a.InfectionState]++
+			if a.InfectionState >= 0 && a.InfectionState < StateD {
+				counts[a.InfectionState]++
+			}
 		}
 		radius := 18.0
 		density := float64(t.Population) / (w.Bounds * w.Bounds)

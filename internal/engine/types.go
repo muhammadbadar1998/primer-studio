@@ -350,6 +350,50 @@ func (w *World) RebuildFoodIndex() {
 	}
 }
 
+// RebuildIndex rebuilds the agent ID-to-slice-index lookup map.
+func (w *World) RebuildIndex() {
+	clear(w.Index)
+	for i := range w.Agents {
+		w.Index[w.Agents[i].ID] = i
+	}
+}
+
+// CompactDeadAgents removes dead agents in-place while preserving live agent
+// order, clears vacated tail slots, and rebuilds w.Index.
+func (w *World) CompactDeadAgents() int {
+	before := len(w.Agents)
+	dst := w.Agents[:0]
+	for _, a := range w.Agents {
+		if a.Alive {
+			dst = append(dst, a)
+		}
+	}
+	removed := before - len(dst)
+	if removed == 0 {
+		return 0
+	}
+	clear(w.Agents[len(dst):before])
+	if cap(dst) > 256 && len(dst)*4 < cap(dst) {
+		shrunk := make([]Agent, len(dst), max(len(dst)*2, 64))
+		copy(shrunk, dst)
+		dst = shrunk
+	}
+	w.Agents = dst
+	w.RebuildIndex()
+	return removed
+}
+
+// ClearFood resets the food slice and index, releasing oversized backing arrays.
+func (w *World) ClearFood() {
+	clear(w.Foods)
+	if cap(w.Foods) > 512 {
+		w.Foods = nil
+	} else {
+		w.Foods = w.Foods[:0]
+	}
+	clear(w.FoodIndex)
+}
+
 func (w *World) FindFood(id int) (int, bool) {
 	i, ok := w.FoodIndex[id]
 	if !ok || i < 0 || i >= len(w.Foods) {

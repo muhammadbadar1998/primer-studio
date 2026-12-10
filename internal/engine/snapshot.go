@@ -49,16 +49,22 @@ func NewHistory() *History {
 func (h *History) AddSnapshot(s Snapshot) {
 	h.Snapshots = append(h.Snapshots, s)
 	if h.MaxSnapshots > 0 && len(h.Snapshots) > h.MaxSnapshots {
-		excess := len(h.Snapshots) - h.MaxSnapshots
-		h.Snapshots = append(h.Snapshots[:0], h.Snapshots[excess:]...)
+		oldLen := len(h.Snapshots)
+		excess := oldLen - h.MaxSnapshots
+		copy(h.Snapshots, h.Snapshots[excess:])
+		clear(h.Snapshots[oldLen-excess : oldLen])
+		h.Snapshots = h.Snapshots[:oldLen-excess]
 	}
 }
 
 func (h *History) AddTelemetry(t Telemetry) {
 	h.Telemetry = append(h.Telemetry, t)
 	if h.MaxTelemetry > 0 && len(h.Telemetry) > h.MaxTelemetry {
-		excess := len(h.Telemetry) - h.MaxTelemetry
-		h.Telemetry = append(h.Telemetry[:0], h.Telemetry[excess:]...)
+		oldLen := len(h.Telemetry)
+		excess := oldLen - h.MaxTelemetry
+		copy(h.Telemetry, h.Telemetry[excess:])
+		clear(h.Telemetry[oldLen-excess : oldLen])
+		h.Telemetry = h.Telemetry[:oldLen-excess]
 	}
 }
 
