@@ -54,9 +54,10 @@ type Arena struct {
 	lastTick    int
 	lastDraw    time.Time
 
-	sepOrig []screenPt
-	sepHead [sepBuckets]int
-	sepNext []int
+	sepOrig    []screenPt
+	sepHead    [sepBuckets]int
+	sepNext    []int
+	newbornSet map[int]struct{}
 }
 
 type smoothPos struct {
@@ -84,6 +85,90 @@ func BlobRadius(size, zoom float64) float64 {
 		r = 7.2
 	}
 	return r
+}
+
+// NewbornPopScale returns an elastic pop scale in [0.25, ~1.10] settling to 1.0
+// as progress goes from 0 to 1 during the day-end accounting beat.
+func NewbornPopScale(progress float64) float64 {
+	if progress <= 0 {
+		return 0.25
+	}
+	if progress >= 1 {
+		return 1.0
+	}
+	return 1.0 - 0.75*math.Exp(-3.5*progress)*math.Cos(progress*math.Pi*1.5)
+}
+
+// DrawGhosts renders fading ghosts and small cross marks for blobs that died
+// at the end of the completed day.
+func (a *Arena) DrawGhosts(dst *ebiten.Image, th *Theme, cam Camera, ghosts []engine.GhostBlob, progress float64) {
+	if len(ghosts) == 0 || progress < 0 || progress >= 1 {
+		return
+	}
+	a.ensureSprites(th)
+	fade := math.Pow(1-progress, 1.4)
+	floatY := progress * 14.0 * math.Max(0.6, cam.Zoom)
+	crossClr := WithAlpha(th.Role(engine.RoleAlert), uint8(0xD8*fade))
+	for i := range ghosts {
+		g := &ghosts[i]
+		sx, sy := cam.WorldToScreen(g.X, g.Y)
+		r := BlobRadius(g.Size, cam.Zoom) * (1.0 - 0.25*progress)
+		scale := r / spriteRadius
+		role := int(g.Role)
+		if role < 0 || role >= roleSlots {
+			role = 0
+		}
+		a.op.GeoM.Reset()
+		a.op.ColorScale.Reset()
+		a.op.Filter = ebiten.FilterLinear
+		a.op.ColorScale.Scale(0.76, 0.76, 0.80, float32(0.75*fade))
+		a.op.GeoM.Scale(scale, scale)
+		a.op.GeoM.Translate(float64(sx)-spriteSize/2*scale, float64(sy-floatY)-spriteCenterY*scale)
+		dst.DrawImage(a.spriteSubs[role], &a.op)
+		arm := float32(math.Max(3.0, r*0.32))
+		drawCrossMark(dst, float32(sx), float32(sy-floatY), arm, 1.6, crossClr)
+	}
+}
+
+// DrawNewbornPops renders expanding split rings and pop highlights on newly
+// spawned offspring during the day-end accounting beat.
+func (a *Arena) DrawNewbornPops(dst *ebiten.Image, th *Theme, newbornIDs []int, progress float64) {
+	if len(newbornIDs) == 0 || progress < 0 || progress >= 1 {
+		return
+	}
+	if a.newbornSet == nil {
+		a.newbornSet = make(map[int]struct{}, len(newbornIDs))
+	} else {
+		clear(a.newbornSet)
+	}
+	for _, id := range newbornIDs {
+		a.newbornSet[id] = struct{}{}
+	}
+	fade := 1.0 - progress
+	outerClr := WithAlpha(th.Role(engine.RoleTertiary), uint8(0xE0*fade))
+	hasInner := progress < 0.65
+	var innerClr color.RGBA
+	if hasInner {
+		innerClr = WithAlpha(th.Role(engine.RoleYellow), uint8(0xB0*(1-progress/0.65)))
+	}
+	popScale := float32(NewbornPopScale(progress))
+	for i := range a.order {
+		da := &a.order[i]
+		if da.a == nil {
+			continue
+		}
+		if _, ok := a.newbornSet[da.a.ID]; !ok {
+			continue
+		}
+		cx := da.sx
+		cy := da.sy - da.bobY
+		ringR := da.radius * float32(0.85+1.25*progress)
+		vector.StrokeCircle(dst, cx, cy, ringR, 2.0, outerClr, true)
+		if hasInner {
+			innerR := da.radius * popScale
+			vector.StrokeCircle(dst, cx, cy, innerR, 1.4, innerClr, true)
+		}
+	}
 }
 
 func walkBob(tick, id int, vx, vy, radius float64) (lift, frac float64) {

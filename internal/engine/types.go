@@ -738,3 +738,22 @@ type ScheduledChange struct {
 	Label  string
 	Params Params
 }
+
+// GhostBlob records a recently died agent for day-end ghost rendering.
+type GhostBlob struct {
+	ID   int
+	X, Y float64
+	Size float64
+	Role Role
+}
+
+// DaySummary holds read-only accounting totals and visual cues for the most
+// recently completed day. It never affects simulation state or RNG.
+type DaySummary struct {
+	Day        int
+	Survived   int
+	Born       int
+	Died       int
+	Ghosts     []GhostBlob
+	NewbornIDs []int
+}

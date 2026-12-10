@@ -348,3 +348,88 @@ func TestInspectorDoesNotOverlapChartsButtonOrHint(t *testing.T) {
 		}
 	}
 }
+
+func TestAccountingBeatSpeedGatingAndLifecycle(t *testing.T) {
+	for _, spd := range []float64{0.5, 1.0, 2.0} {
+		if !AccountingBeatEnabled(spd, false, -1) {
+			t.Fatalf("AccountingBeatEnabled(%v, false, -1) = false, want true", spd)
+		}
+	}
+	for _, tc := range []struct {
+		speed float64
+		turbo bool
+		scrub int
+	}{
+		{5.0, false, -1},
+		{10.0, false, -1},
+		{1.0, true, -1},
+		{1.0, false, 3},
+	} {
+		if AccountingBeatEnabled(tc.speed, tc.turbo, tc.scrub) {
+			t.Fatalf("AccountingBeatEnabled(%+v) = true, want false", tc)
+		}
+	}
+
+	e := testEngine(t, engine.ModuleNatural, 17)
+	var b dayBeat
+	b.syncAndTick(e, 1.0/60.0, true)
+	e.StepDay()
+	b.observeDay(e, 1.0, true)
+	sum, ok := e.LastDaySummary()
+	if !ok {
+		t.Fatal("expected LastDaySummary after StepDay")
+	}
+	if (sum.Born > 0 || sum.Died > 0) && !b.holding() {
+		t.Fatal("expected dayBeat to hold when births or deaths occurred")
+	}
+	if _, ok := b.animProgress(); !ok {
+		t.Fatal("expected active animProgress after day advance")
+	}
+	if _, ok := b.ribbonAlpha(); !ok {
+		t.Fatal("expected active ribbonAlpha after day advance")
+	}
+
+	// Jumping to 5x must immediately clear the beat.
+	b.syncAndTick(e, 1.0/60.0, AccountingBeatEnabled(5.0, false, -1))
+	if b.active || b.holding() {
+		t.Fatal("expected beat to clear immediately at 5x")
+	}
+
+	// Zero-birth/zero-death days show ribbon without blocking simulation advance.
+	var bZero dayBeat
+	bZero.lastEng = e
+	bZero.lastDay = e.Day()
+	eZero := testEngine(t, engine.ModuleMarket, 19)
+	bZero.syncAndTick(eZero, 1.0/60.0, true)
+	eZero.StepDay()
+	bZero.observeDay(eZero, 1.0, true)
+	if sum0, ok := eZero.LastDaySummary(); ok && sum0.Born == 0 && sum0.Died == 0 {
+		if bZero.holding() {
+			t.Fatal("zero-birth/zero-death day should not hold simulation")
+		}
+		if _, ok := bZero.ribbonAlpha(); !ok {
+			t.Fatal("zero-birth/zero-death day should still display ribbon")
+		}
+	}
+
+	natSum := engine.DaySummary{Day: 3, Survived: 42, Born: 7, Died: 5}
+	if got := FormatDayRibbon(engine.ModuleNatural, natSum); got != "Day 3: 42 survived · +7 split · -5 starved" {
+		t.Fatalf("Natural ribbon = %q", got)
+	}
+	if got := FormatDayRibbon(engine.ModuleEpidemic, engine.DaySummary{Day: 4, Survived: 180, Born: 2, Died: 1}); got != "Day 4: 180 alive · +2 born · -1 died" {
+		t.Fatalf("Epidemic ribbon = %q", got)
+	}
+	if got := FormatDayRibbon(engine.ModuleMarket, engine.DaySummary{Day: 5, Survived: 110, Died: 3}); got != "Day 5: 110 active · -3 exited" {
+		t.Fatalf("Market ribbon = %q", got)
+	}
+
+	stage := image.Rect(300, 50, 1200, 800)
+	hud := image.Rect(312, 76, 576, 152)
+	r := dayRibbonRect(stage, 260)
+	if !r.In(stage) {
+		t.Fatalf("dayRibbonRect %v outside stage %v", r, stage)
+	}
+	if r.Overlaps(hud) {
+		t.Fatalf("dayRibbonRect %v overlaps hudRect %v", r, hud)
+	}
+}

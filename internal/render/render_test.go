@@ -293,3 +293,27 @@ func TestTabletopThemeContrast(t *testing.T) {
 		t.Fatal("light tabletop should be warmer/distinct from pure white panel")
 	}
 }
+
+func TestNewbornPopScaleCurve(t *testing.T) {
+	if got := NewbornPopScale(-0.2); got != 0.25 {
+		t.Fatalf("NewbornPopScale(-0.2) = %v, want 0.25", got)
+	}
+	if got := NewbornPopScale(0); got != 0.25 {
+		t.Fatalf("NewbornPopScale(0) = %v, want 0.25", got)
+	}
+	if got := NewbornPopScale(1); got != 1.0 {
+		t.Fatalf("NewbornPopScale(1) = %v, want 1.0", got)
+	}
+	if got := NewbornPopScale(1.5); got != 1.0 {
+		t.Fatalf("NewbornPopScale(1.5) = %v, want 1.0", got)
+	}
+	peak := 0.0
+	for i := 1; i < 100; i++ {
+		if s := NewbornPopScale(float64(i) / 100.0); s > peak {
+			peak = s
+		}
+	}
+	if peak <= 1.0 {
+		t.Fatalf("expected elastic overshoot > 1.0, got peak=%v", peak)
+	}
+}

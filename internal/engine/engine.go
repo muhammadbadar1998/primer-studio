@@ -15,17 +15,19 @@ type Intervener interface {
 // Engine owns the mutable world. All reads must go through View* and all writes
 // through its methods.
 type Engine struct {
-	mu          sync.RWMutex
-	cfg         Config
-	module      Module
-	world       *World
-	history     *History
-	schedule    []ScheduledChange
-	playing     bool
-	speed       int
-	accumulator float64
-	begun       bool
-	turbo       *Turbo
+	mu             sync.RWMutex
+	cfg            Config
+	module         Module
+	world          *World
+	history        *History
+	schedule       []ScheduledChange
+	playing        bool
+	speed          int
+	accumulator    float64
+	begun          bool
+	turbo          *Turbo
+	lastDaySummary DaySummary
+	hasDaySummary  bool
 }
 
 // NewEngine builds an engine, initializes its module, and captures the day-0
@@ -65,6 +67,8 @@ func (e *Engine) resetLocked() {
 	e.accumulator = 0
 	e.playing = false
 	e.begun = false
+	e.lastDaySummary = DaySummary{}
+	e.hasDaySummary = false
 	e.module.Init(e.world)
 	e.beginDayLocked()
 }
@@ -103,14 +107,58 @@ func (e *Engine) stepTickLocked() {
 	w.TickInDay++
 	w.AdvanceEvents()
 	if w.TickInDay >= w.TicksPerDay {
+		completedDay := w.Day
 		e.module.EndDay(w)
 		tel := e.module.Telemetry(w)
-		tel.Day = w.Day
+		tel.Day = completedDay
 		e.history.AddTelemetry(tel)
+		survived := w.AliveCount()
+		died := w.DiedToday
+		var ghosts []GhostBlob
+		for i := range w.Agents {
+			ag := &w.Agents[i]
+			if ag.Alive {
+				continue
+			}
+			ghosts = append(ghosts, GhostBlob{
+				ID:   ag.ID,
+				X:    ag.X,
+				Y:    ag.Y,
+				Size: ag.Size,
+				Role: e.module.Visual(w, ag).Role,
+			})
+			if len(ghosts) >= 120 {
+				break
+			}
+		}
+		prevMaxID := w.NextAgentID
 		w.CompactDeadAgents()
 		w.Day++
 		w.TickInDay = 0
 		e.beginDayLocked()
+		var newbornIDs []int
+		for i := range w.Agents {
+			ag := &w.Agents[i]
+			if ag.Alive && ag.ID > prevMaxID {
+				newbornIDs = append(newbornIDs, ag.ID)
+				if len(newbornIDs) >= 120 {
+					break
+				}
+			}
+		}
+		born := w.BornToday
+		if born == 0 && len(newbornIDs) > 0 {
+			born = len(newbornIDs)
+		}
+		e.lastDaySummary = DaySummary{
+			Day:        completedDay,
+			Survived:   survived,
+			Born:       born,
+			Died:       died,
+			Ghosts:     ghosts,
+			NewbornIDs: newbornIDs,
+		}
+		e.hasDaySummary = true
 	}
 }
 
@@ -395,4 +443,22 @@ func (e *Engine) Intervene(action string) bool {
 		return m.Intervene(action)
 	}
 	return false
+}
+
+// LastDaySummary returns read-only accounting totals and visual cues for the
+// most recently completed day.
+func (e *Engine) LastDaySummary() (DaySummary, bool) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if !e.hasDaySummary {
+		return DaySummary{}, false
+	}
+	out := e.lastDaySummary
+	if len(out.Ghosts) > 0 {
+		out.Ghosts = append([]GhostBlob(nil), out.Ghosts...)
+	}
+	if len(out.NewbornIDs) > 0 {
+		out.NewbornIDs = append([]int(nil), out.NewbornIDs...)
+	}
+	return out, true
 }
