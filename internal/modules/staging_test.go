@@ -190,3 +190,214 @@ func TestEpidemicCommunityOverlaysReportLiveActiveCounts(t *testing.T) {
 		t.Fatalf("epidemic overlays missing live labels: A=%v B=%v Q=%v (%+v)", foundA, foundB, foundQ, overlays)
 	}
 }
+
+func TestMarketStallLanesUseBoard(t *testing.T) {
+	w := engine.NewWorld(800, 300, engine.NewRNG(602))
+	m := NewMarket()
+	m.Init(w)
+	m.BeginDay(w)
+
+	minX, maxX := w.Bounds, 0.0
+	minY, maxY := w.Bounds, 0.0
+	type homeEntry struct {
+		id      int
+		partner int
+		x, y    float64
+	}
+	var homes []homeEntry
+	pairs := 0
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		if !a.Alive || a.Partner == 0 {
+			continue
+		}
+		if a.HomeX < minX {
+			minX = a.HomeX
+		}
+		if a.HomeX > maxX {
+			maxX = a.HomeX
+		}
+		if a.HomeY < minY {
+			minY = a.HomeY
+		}
+		if a.HomeY > maxY {
+			maxY = a.HomeY
+		}
+		homes = append(homes, homeEntry{id: a.ID, partner: a.Partner, x: a.HomeX, y: a.HomeY})
+		if a.Kind == 0 {
+			pairs++
+			pi, ok := w.Find(a.Partner)
+			if !ok {
+				t.Fatalf("missing partner %d", a.Partner)
+			}
+			b := &w.Agents[pi]
+			d := math.Hypot(a.HomeX-b.HomeX, a.HomeY-b.HomeY)
+			if math.Abs(d-28) > 0.01 {
+				t.Fatalf("pair (%d, %d) home spacing = %.3f, want 28", a.ID, b.ID, d)
+			}
+		}
+	}
+	if pairs == 0 {
+		t.Fatal("expected partnered market agents")
+	}
+	if maxX-minX < 0.45*w.Bounds || maxY-minY < 0.45*w.Bounds {
+		t.Fatalf("market spans (%.1f x %.1f) too narrow for %.0f board", maxX-minX, maxY-minY, w.Bounds)
+	}
+	for i := 0; i < len(homes); i++ {
+		for j := i + 1; j < len(homes); j++ {
+			if homes[i].partner == homes[j].id {
+				continue
+			}
+			d := math.Hypot(homes[i].x-homes[j].x, homes[i].y-homes[j].y)
+			if d < 30 {
+				t.Fatalf("agents %d and %d from different pairs too close: %.2f < 30", homes[i].id, homes[j].id, d)
+			}
+		}
+	}
+	foundLanes := false
+	for _, o := range m.Overlays(w) {
+		if o.Kind == engine.OverlayRect && o.Label == "Market lanes" {
+			foundLanes = true
+			if math.Abs((o.X2-o.X)-2*220) > 1e-6 {
+				t.Fatalf("Market lanes width = %.2f, want 440", o.X2-o.X)
+			}
+		}
+	}
+	if !foundLanes {
+		t.Fatal("missing OverlayRect labeled 'Market lanes'")
+	}
+}
+
+func TestEpidemicCommunitiesFillBoard(t *testing.T) {
+	w := engine.NewWorld(800, 300, engine.NewRNG(702))
+	m := NewEpidemic()
+	if err := m.SetParams(engine.Params{"population": 200, "communities": 2}); err != nil {
+		t.Fatal(err)
+	}
+	m.Init(w)
+
+	wantR := 0.24 * w.Bounds
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		c := m.centers[a.Community]
+		d := math.Hypot(a.X-c[0], a.Y-c[1])
+		if d > wantR+1e-6 {
+			t.Fatalf("agent %d at dist %.2f > %.2f from community %d center", a.ID, d, wantR, a.Community)
+		}
+	}
+	circles := 0
+	for _, o := range m.Overlays(w) {
+		if o.Kind == engine.OverlayCircle {
+			circles++
+			if math.Abs(o.Radius-wantR) > 1e-6 {
+				t.Fatalf("community circle radius = %.2f, want %.2f", o.Radius, wantR)
+			}
+		}
+	}
+	if circles != 2 {
+		t.Fatalf("community circle count = %d, want 2", circles)
+	}
+	dist2C := math.Hypot(m.centers[0][0]-m.centers[1][0], m.centers[0][1]-m.centers[1][1])
+	if dist2C <= 2*wantR {
+		t.Fatalf("2-community discs overlap: center dist %.2f <= 2*%.2f", dist2C, wantR)
+	}
+
+	for _, n := range []int{3, 4} {
+		ring, r := communityLayout(w.Bounds, n)
+		centers := make([][2]float64, n)
+		for i := 0; i < n; i++ {
+			ang := 2 * math.Pi * float64(i) / float64(n)
+			cx := w.Bounds/2 + math.Cos(ang)*ring
+			cy := w.Bounds/2 + math.Sin(ang)*ring
+			centers[i] = [2]float64{cx, cy}
+			if cx-r < 0 || cx+r > w.Bounds || cy-r < 0 || cy+r > w.Bounds {
+				t.Fatalf("n=%d community %d (%.1f, %.1f) r=%.1f extends outside [0, %.0f]", n, i, cx, cy, r, w.Bounds)
+			}
+		}
+		for i := 0; i < n; i++ {
+			for j := i + 1; j < n; j++ {
+				d := math.Hypot(centers[i][0]-centers[j][0], centers[i][1]-centers[j][1])
+				if d <= 2*r {
+					t.Fatalf("n=%d communities %d and %d overlap: dist %.2f <= 2*%.2f", n, i, j, d, r)
+				}
+			}
+		}
+	}
+}
+
+func TestPDWideBoothsAndRoundDots(t *testing.T) {
+	eng, err := engine.NewEngine(engine.Config{Seed: 401, TicksPerDay: 300, Bounds: 800, ModuleID: engine.ModulePD}, NewPD())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	eng.View(func(w *engine.World, m engine.Module) {
+		type homeEntry struct {
+			id      int
+			partner int
+			x, y    float64
+		}
+		var homes []homeEntry
+		pairs := 0
+		for i := range w.Agents {
+			a := &w.Agents[i]
+			if !a.Alive || a.Partner == 0 {
+				continue
+			}
+			homes = append(homes, homeEntry{id: a.ID, partner: a.Partner, x: a.HomeX, y: a.HomeY})
+			if a.ID < a.Partner {
+				pairs++
+				pi, _ := w.Find(a.Partner)
+				b := &w.Agents[pi]
+				d := math.Hypot(a.HomeX-b.HomeX, a.HomeY-b.HomeY)
+				if d < 30 {
+					t.Fatalf("partners %d and %d too close: %.2f < 30", a.ID, b.ID, d)
+				}
+			}
+		}
+		for i := 0; i < len(homes); i++ {
+			for j := i + 1; j < len(homes); j++ {
+				if homes[i].partner == homes[j].id {
+					continue
+				}
+				d := math.Hypot(homes[i].x-homes[j].x, homes[i].y-homes[j].y)
+				if d < 28 {
+					t.Fatalf("PD agents %d and %d from different pairs too close: %.2f < 28", homes[i].id, homes[j].id, d)
+				}
+			}
+		}
+		dots := 0
+		for _, o := range m.Overlays(w) {
+			if o.Kind == engine.OverlayRoundDots {
+				dots++
+				if o.Total != 6 {
+					t.Fatalf("round dots Total = %d, want 6", o.Total)
+				}
+			}
+		}
+		if dots != pairs {
+			t.Fatalf("initial OverlayRoundDots count = %d, want %d pairs", dots, pairs)
+		}
+	})
+
+	for tick := 0; tick < 299; tick++ {
+		eng.StepTick()
+	}
+	eng.View(func(w *engine.World, m engine.Module) {
+		completed := 0
+		colored := 0
+		for _, o := range m.Overlays(w) {
+			if o.Kind == engine.OverlayRoundDots {
+				if o.Count == 6 {
+					completed++
+				}
+				if o.Color != engine.RoleNeutral {
+					colored++
+				}
+			}
+		}
+		if completed == 0 || colored == 0 {
+			t.Fatalf("expected completed non-neutral OverlayRoundDots at day end, got completed=%d colored=%d", completed, colored)
+		}
+	})
+}

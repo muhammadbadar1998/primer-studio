@@ -679,6 +679,7 @@ const (
 	OverlayPlaza
 	OverlayBridge
 	OverlayQuarantine
+	OverlayRoundDots
 )
 
 type Overlay struct {
@@ -688,6 +689,8 @@ type Overlay struct {
 	Radius float64
 	Color  Role
 	Label  string
+	Count  int // filled pips for OverlayRoundDots
+	Total  int // total pips for OverlayRoundDots
 }
 
 // ModuleInfo is static module metadata.

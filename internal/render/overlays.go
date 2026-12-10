@@ -60,6 +60,29 @@ func DrawOverlays(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, overlays 
 // callouts remain readable during dense activity.
 func DrawOverlayLabels(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, overlays []engine.Overlay) {
 	for _, o := range overlays {
+		if o.Kind == engine.OverlayRoundDots {
+			total := o.Total
+			if total <= 0 {
+				continue
+			}
+			spacing := float32(math.Min(7, 56/float64(total)))
+			const dotR = float32(2.4)
+			sx, sy := cam.WorldToScreen(o.X, o.Y)
+			cx := float32(sx)
+			cy := float32(sy - BlobRadius(1, cam.Zoom)*2.3 - 6)
+			w := spacing*float32(total-1) + 2*dotR + 6
+			FillRoundRect(dst, cx-w/2, cy-5.5, w, 11, 5, WithAlpha(th.Panel, 0xB8))
+			startX := cx - spacing*float32(total-1)/2
+			for k := 0; k < total; k++ {
+				x := startX + spacing*float32(k)
+				if k < o.Count {
+					vector.FillCircle(dst, x, cy, dotR, WithAlpha(th.Role(o.Color), 0xF0), true)
+				} else {
+					vector.StrokeCircle(dst, x, cy, dotR, 1, WithAlpha(th.Muted, 0xA0), true)
+				}
+			}
+			continue
+		}
 		if o.Label == "" {
 			continue
 		}

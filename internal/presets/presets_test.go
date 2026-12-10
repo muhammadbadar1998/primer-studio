@@ -117,3 +117,24 @@ func TestPresetValidationRejectsBadConfig(t *testing.T) {
 		t.Fatal("restart-only parameter accepted in a preset schedule")
 	}
 }
+
+func TestEpidemicPresetStillOutbreaks(t *testing.T) {
+	p, ok := Find("epidemic-endemic-waves")
+	if !ok {
+		t.Fatal("missing epidemic-endemic-waves preset")
+	}
+	eng, err := p.Build(0, 300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for day := 0; day < 20; day++ {
+		eng.StepDay()
+	}
+	tel := eng.Telemetry()
+	if tel.Epidemic == nil {
+		t.Fatal("missing epidemic telemetry")
+	}
+	if tel.Epidemic.Cumulative < 24 {
+		t.Fatalf("epidemic preset cumulative at day 20 = %d, want >= 24 (3x initial_infected)", tel.Epidemic.Cumulative)
+	}
+}
