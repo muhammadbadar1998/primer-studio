@@ -147,6 +147,10 @@ func (a *App) drawStages(dst *ebiten.Image) {
 				render.DrawOverlays(stageDst, a.th, a.tk.txt, s.cam, overlays)
 				a.food.Draw(stageDst, a.th, s.cam, w)
 				s.arena.DrawAgents(stageDst, a.th, a.tk.txt, s.cam, w, m, s.selectedID, s.hoverID, a.showSense)
+				if prog, ok := s.beat.animProgress(); ok && AccountingBeatEnabled(a.speed, a.turbo != nil, s.scrubbed) {
+					s.arena.DrawGhosts(stageDst, a.th, s.cam, s.beat.summary.Ghosts, prog)
+					s.arena.DrawNewbornPops(stageDst, a.th, s.beat.summary.NewbornIDs, prog)
+				}
 				if a.showFX {
 					a.effects.Draw(stageDst, a.th, s.cam, w)
 				}
@@ -214,6 +218,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 		s.hudRect = hudRect
 		s.legendRect = a.drawStageLegend(dst, stageRect, hudRect, stats, i)
 		a.drawStatusStrip(dst, stageRect, s)
+		a.drawDayRibbon(dst, stageRect, s, info.ID)
 	}
 
 	if lay.StageCount == 2 {

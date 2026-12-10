@@ -34,6 +34,7 @@ type side struct {
 	telCache []engine.Telemetry
 	telKey   telemetryCacheKey
 	telValid bool
+	beat     dayBeat
 }
 
 type telemetryCacheKey struct {
@@ -351,17 +352,23 @@ func (a *App) Update() error {
 		a.turbo = nil
 		a.toast("Turbo finished", false)
 	}
-	if a.turbo == nil && a.playing && a.modal == modalNone {
-		stepStart := time.Now()
-		dt := 1.0 / float64(ebiten.TPS())
-		if dt <= 0 {
-			dt = 1.0 / 60.0
+	dt := 1.0 / float64(ebiten.TPS())
+	if dt <= 0 {
+		dt = 1.0 / 60.0
+	}
+	stepStart := time.Now()
+	didAdvance := false
+	for i := 0; i < a.sideCount(); i++ {
+		s := a.sides[i]
+		enabled := AccountingBeatEnabled(a.speed, a.turbo != nil, s.scrubbed)
+		s.beat.syncAndTick(s.eng, dt, enabled)
+		if a.turbo == nil && a.playing && a.modal == modalNone && s.scrubbed < 0 && !s.beat.holding() {
+			s.eng.Advance(dt*a.speed, 1)
+			didAdvance = true
 		}
-		for i := 0; i < a.sideCount(); i++ {
-			if a.sides[i].scrubbed < 0 {
-				a.sides[i].eng.Advance(dt*a.speed, 1)
-			}
-		}
+		s.beat.observeDay(s.eng, a.speed, enabled)
+	}
+	if didAdvance {
 		a.stepMs = ema(a.stepMs, elapsedMs(stepStart))
 	}
 

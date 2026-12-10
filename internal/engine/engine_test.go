@@ -289,3 +289,76 @@ func TestTurboRunsAndAllowsConcurrentReads(t *testing.T) {
 		t.Fatal("turbo still running after Cancel+Wait")
 	}
 }
+
+type accountingTestModule struct {
+	testModule
+}
+
+func (m *accountingTestModule) BeginDay(w *World) {
+	m.testModule.BeginDay(w)
+	if w.Day > 0 {
+		for k := 0; k < 2; k++ {
+			w.AddAgent(Agent{X: 100 + float64(k)*10, Y: 100, Size: 1})
+			w.BornToday++
+		}
+	}
+}
+
+func (m *accountingTestModule) EndDay(w *World) {
+	killed := 0
+	for i := range w.Agents {
+		if w.Agents[i].Alive && killed < 3 {
+			w.Agents[i].Alive = false
+			w.DiedToday++
+			killed++
+		}
+	}
+}
+
+func (m *accountingTestModule) Clone() Module {
+	return &accountingTestModule{testModule: testModule{params: m.Params()}}
+}
+
+func TestLastDaySummaryCapturesDeathsBirthsAndDeterminism(t *testing.T) {
+	e1, err := NewEngine(Config{Seed: 99, TicksPerDay: 20, Bounds: 800}, &accountingTestModule{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e2, err := NewEngine(Config{Seed: 99, TicksPerDay: 20, Bounds: 800}, &accountingTestModule{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, ok := e1.LastDaySummary(); ok {
+		t.Fatal("LastDaySummary should be false before day 0 completes")
+	}
+
+	e1.StepDay()
+	e2.StepDay()
+
+	sum, ok := e1.LastDaySummary()
+	if !ok {
+		t.Fatal("expected LastDaySummary after StepDay")
+	}
+	if sum.Day != 0 || sum.Died != 3 || sum.Survived != 9 || sum.Born != 2 {
+		t.Fatalf("DaySummary = %+v, want Day=0 Survived=9 Born=2 Died=3", sum)
+	}
+	if len(sum.Ghosts) != 3 {
+		t.Fatalf("len(Ghosts) = %d, want 3", len(sum.Ghosts))
+	}
+	if len(sum.NewbornIDs) != 2 {
+		t.Fatalf("len(NewbornIDs) = %d, want 2", len(sum.NewbornIDs))
+	}
+
+	var sig1, sig2 [32]byte
+	e1.View(func(w *World, _ Module) { sig1 = w.Signature() })
+	e2.View(func(w *World, _ Module) { sig2 = w.Signature() })
+	if sig1 != sig2 {
+		t.Fatal("world signatures diverged between identical seeded engines")
+	}
+
+	e1.Reset()
+	if _, ok := e1.LastDaySummary(); ok {
+		t.Fatal("Reset should clear LastDaySummary")
+	}
+}
