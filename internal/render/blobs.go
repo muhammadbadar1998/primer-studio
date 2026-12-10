@@ -171,6 +171,28 @@ func (a *Arena) DrawNewbornPops(dst *ebiten.Image, th *Theme, newbornIDs []int, 
 	}
 }
 
+// DrawSpotlightRing draws a prominent spotlight ring on the focused blob and
+// a softer companion ring on its active partner.
+func (a *Arena) DrawSpotlightRing(dst *ebiten.Image, th *Theme, primaryID, partnerID int) {
+	if primaryID <= 0 {
+		return
+	}
+	primaryClr := WithAlpha(th.Role(engine.RoleYellow), 0xE8)
+	partnerClr := WithAlpha(th.Role(engine.RoleYellow), 0xA0)
+	for i := range a.order {
+		da := &a.order[i]
+		if da.a == nil || da.visual.Alpha <= 0.02 {
+			continue
+		}
+		cy := da.sy - da.bobY
+		if da.a.ID == primaryID {
+			DashedCircle(dst, da.sx, cy, da.radius+6.5, 2.0, primaryClr, 16)
+		} else if partnerID > 0 && da.a.ID == partnerID {
+			vector.StrokeCircle(dst, da.sx, cy, da.radius+5.0, 1.5, partnerClr, true)
+		}
+	}
+}
+
 func walkBob(tick, id int, vx, vy, radius float64) (lift, frac float64) {
 	speed := math.Hypot(vx, vy)
 	if speed < 0.12 || radius <= 0 {

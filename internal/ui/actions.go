@@ -44,9 +44,11 @@ func (a *App) loadPreset(p presets.Preset) {
 		labelA = "A"
 	}
 	a.sides[0] = a.makeSide(engA, labelA)
+	a.sides[0].presetID = p.ID
 	a.split = engB != nil
 	if engB != nil {
 		a.sides[1] = a.makeSide(engB, presetLabel(p, 1))
+		a.sides[1].presetID = p.ID
 	} else {
 		a.sides[1] = nil
 	}

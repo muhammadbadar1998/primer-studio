@@ -28,6 +28,7 @@ type stageStats struct {
 	events      int
 	snapshots   int
 	telemetry   int
+	banner      string
 }
 
 func (a *App) drawStages(dst *ebiten.Image) {
@@ -54,12 +55,23 @@ func (a *App) drawStages(dst *ebiten.Image) {
 		statusX := float64(stageRect.Max.X) - 10 - sw
 		diagRect := image.Rect(int(statusX)-72, stageRect.Min.Y+2, int(statusX)-6, stageRect.Min.Y+22)
 		fxRect := image.Rect(diagRect.Min.X-38, stageRect.Min.Y+2, diagRect.Min.X-4, stageRect.Min.Y+22)
-		moduleMax := float64(fxRect.Min.X) - (float64(stageRect.Min.X) + 34) - 8
+		spotRect := image.Rect(fxRect.Min.X-48, stageRect.Min.Y+2, fxRect.Min.X-4, stageRect.Min.Y+22)
+		moduleMax := float64(spotRect.Min.X) - (float64(stageRect.Min.X) + 34) - 8
 		if moduleMax < 30 {
 			moduleMax = 30
 		}
 		a.tk.txt.Draw(dst, a.tk.txt.Truncate(info.Name, moduleMax, 11, false, false), float64(stageRect.Min.X)+34, float64(stageRect.Min.Y)+5, 11, a.th.Muted, false, false)
 		a.tk.txt.Draw(dst, status, statusX, float64(stageRect.Min.Y)+6, 11, statusClr, true, false)
+		spotStyle := buttonGhost
+		if s.spotlight {
+			spotStyle = buttonAccent
+		}
+		if a.tk.button(dst, fmt.Sprintf("stage-spot-%d", i), spotRect, "SPOT", spotStyle) {
+			a.toggleSpotlightSide(s)
+		}
+		if a.tk.hover(spotRect) {
+			a.tk.noteTooltip("Toggle Spotlight auto-zoom camera (S).")
+		}
 		fxStyle := buttonGhost
 		if a.showFX {
 			fxStyle = buttonAccent
@@ -112,6 +124,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 			if a.in.WheelY != 0 {
 				factor := math.Pow(1.12, a.in.WheelY)
 				s.cam.ZoomAt(factor, posX, posY)
+				s.spotlight = false
 			}
 		}
 		if a.dragActive && a.dragSide == i && a.in.Down {
@@ -123,6 +136,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 				}
 				if a.dragMoved {
 					s.cam.Pan(dx, dy)
+					s.spotlight = false
 				}
 			}
 			a.dragLastX = posX
@@ -138,6 +152,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 			}
 		}
 
+		schedule := s.eng.Schedule()
 		stats := stageStats{live: s.scrubbed < 0}
 		a.viewWorld(s, func(w *engine.World, m engine.Module, h *engine.History) {
 			if !board.Empty() {
@@ -147,6 +162,9 @@ func (a *App) drawStages(dst *ebiten.Image) {
 				render.DrawOverlays(stageDst, a.th, a.tk.txt, s.cam, overlays)
 				a.food.Draw(stageDst, a.th, s.cam, w)
 				s.arena.DrawAgents(stageDst, a.th, a.tk.txt, s.cam, w, m, s.selectedID, s.hoverID, a.showSense)
+				if s.spotlight && s.spotlightID > 0 && a.turbo == nil && s.scrubbed < 0 {
+					s.arena.DrawSpotlightRing(stageDst, a.th, s.spotlightID, s.spotlightPartnerID)
+				}
 				if prog, ok := s.beat.animProgress(); ok && AccountingBeatEnabled(a.speed, a.turbo != nil, s.scrubbed) {
 					s.arena.DrawGhosts(stageDst, a.th, s.cam, s.beat.summary.Ghosts, prog)
 					s.arena.DrawNewbornPops(stageDst, a.th, s.beat.summary.NewbornIDs, prog)
@@ -170,6 +188,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 				stats.story = st.Story(w)
 				stats.hasStory = true
 			}
+			stats.banner = StoryBannerText(info.ID, s.presetID, w.Day, schedule, s.spotlight, w, s.spotlightID)
 			if s.scrubbed >= 0 {
 				if tel, ok := h.TelemetryAt(s.scrubbed); ok {
 					stats.metrics = tel.Metrics
@@ -217,6 +236,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 		hudRect := a.drawStageStats(dst, stageRect, s, stats, i)
 		s.hudRect = hudRect
 		s.legendRect = a.drawStageLegend(dst, stageRect, hudRect, stats, i)
+		a.drawStoryBanner(dst, stageRect, hudRect, lay.Inspector, s.spotlight, stats.banner)
 		a.drawStatusStrip(dst, stageRect, s)
 		a.drawDayRibbon(dst, stageRect, s, info.ID)
 	}

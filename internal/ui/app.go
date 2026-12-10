@@ -35,6 +35,12 @@ type side struct {
 	telKey   telemetryCacheKey
 	telValid bool
 	beat     dayBeat
+
+	presetID           string
+	spotlight          bool
+	spotlightID        int
+	spotlightPartnerID int
+	spotlightTicks     int
 }
 
 type telemetryCacheKey struct {
@@ -417,6 +423,8 @@ func (a *App) handleShortcuts(in Input) {
 		a.resetActive()
 	case just(ebiten.KeyF):
 		a.fitActive()
+	case just(ebiten.KeyS):
+		a.toggleSpotlight()
 	case just(ebiten.KeyC):
 		a.analyticsOpen = !a.analyticsOpen
 	case just(ebiten.KeyI):
@@ -444,6 +452,44 @@ func (a *App) handleShortcuts(in Input) {
 func (a *App) updateFollow() {
 	for i := 0; i < a.sideCount(); i++ {
 		s := a.sides[i]
+		if s.spotlight {
+			if a.turbo != nil || s.scrubbed >= 0 {
+				continue
+			}
+			var px, py, qx, qy, bounds float64
+			var hasPartner, found bool
+			s.eng.View(func(w *engine.World, _ engine.Module) {
+				primary, partner := PickSpotlightTarget(w, s.spotlightID, s.spotlightTicks)
+				if primary != s.spotlightID {
+					s.spotlightID = primary
+					s.spotlightTicks = 0
+				} else {
+					s.spotlightTicks++
+				}
+				s.spotlightPartnerID = partner
+				bounds = w.Bounds
+				if primary > 0 {
+					if idx, ok := w.Find(primary); ok && w.Agents[idx].Alive {
+						px, py = w.Agents[idx].X, w.Agents[idx].Y
+						found = true
+					}
+				}
+				if partner > 0 {
+					if pidx, ok := w.Find(partner); ok && w.Agents[pidx].Alive {
+						qx, qy = w.Agents[pidx].X, w.Agents[pidx].Y
+						hasPartner = true
+					}
+				}
+			})
+			if !found {
+				continue
+			}
+			tx, ty, tz := SpotlightCameraTarget(bounds, a.boardRect(i), px, py, hasPartner, qx, qy)
+			s.cam.Zoom += (tz - s.cam.Zoom) * 0.08
+			s.cam.OriginX += (tx - s.cam.OriginX) * 0.12
+			s.cam.OriginY += (ty - s.cam.OriginY) * 0.12
+			continue
+		}
 		if !s.follow || s.selectedID == 0 || s.scrubbed >= 0 {
 			continue
 		}
@@ -553,6 +599,10 @@ func (a *App) resetActive() {
 	s.eng.Reset()
 	s.selectedID = 0
 	s.scrubbed = -1
+	s.spotlight = false
+	s.spotlightID = 0
+	s.spotlightPartnerID = 0
+	s.spotlightTicks = 0
 	s.fitPending = true
 	a.playing = false
 	a.paramRev++
@@ -560,7 +610,12 @@ func (a *App) resetActive() {
 }
 
 func (a *App) fitActive() {
-	a.activeSide().fitPending = true
+	s := a.activeSide()
+	s.spotlight = false
+	s.spotlightID = 0
+	s.spotlightPartnerID = 0
+	s.spotlightTicks = 0
+	s.fitPending = true
 }
 
 func (a *App) cancelTurbo() {

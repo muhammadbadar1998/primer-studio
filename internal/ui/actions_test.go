@@ -2,12 +2,14 @@ package ui
 
 import (
 	"image"
+	"math"
 	"strings"
 	"testing"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/muhammadbadar1998/primer-studio/internal/engine"
 	"github.com/muhammadbadar1998/primer-studio/internal/modules"
+	"github.com/muhammadbadar1998/primer-studio/internal/presets"
 	"github.com/muhammadbadar1998/primer-studio/internal/render"
 	"github.com/muhammadbadar1998/primer-studio/internal/storage"
 )
@@ -431,5 +433,126 @@ func TestAccountingBeatSpeedGatingAndLifecycle(t *testing.T) {
 	}
 	if r.Overlaps(hud) {
 		t.Fatalf("dayRibbonRect %v overlaps hudRect %v", r, hud)
+	}
+}
+
+func TestSpotlightTargetSelectionAndHysteresis(t *testing.T) {
+	w := engine.NewWorld(800, 300, engine.NewRNG(1))
+	i1 := w.AddAgent(engine.Agent{X: 100, Y: 100, VX: 0.2})
+	i2 := w.AddAgent(engine.Agent{X: 200, Y: 200, VX: 1.5})
+	i3 := w.AddAgent(engine.Agent{X: 210, Y: 200})
+	w.Agents[i2].Partner = w.Agents[i3].ID
+	w.Agents[i3].Partner = w.Agents[i2].ID
+
+	// Sticky hysteresis holds current target while holdTicks < 240.
+	p, partner := PickSpotlightTarget(w, w.Agents[i1].ID, 120)
+	if p != w.Agents[i1].ID || partner != 0 {
+		t.Fatalf("sticky PickSpotlightTarget = (%d, %d), want (%d, 0)", p, partner, w.Agents[i1].ID)
+	}
+
+	// Recent ambient event wins when not holding sticky target.
+	w.Tick = 50
+	w.AddRichEvent(engine.Event{Kind: engine.EventTrade, Outcome: engine.OutcomeTradeDeal, TargetID: w.Agents[i2].ID})
+	p, partner = PickSpotlightTarget(w, w.Agents[i1].ID, 240)
+	if p != w.Agents[i2].ID || partner != w.Agents[i3].ID {
+		t.Fatalf("event PickSpotlightTarget = (%d, %d), want (%d, %d)", p, partner, w.Agents[i2].ID, w.Agents[i3].ID)
+	}
+
+	// Switches immediately if current sticky target dies.
+	w.Agents[i1].Alive = false
+	p, _ = PickSpotlightTarget(w, w.Agents[i1].ID, 10)
+	if p != w.Agents[i2].ID {
+		t.Fatalf("dead sticky PickSpotlightTarget = %d, want %d", p, w.Agents[i2].ID)
+	}
+}
+
+func TestSpotlightCameraTargetZoomAndFraming(t *testing.T) {
+	board := image.Rect(300, 50, 1200, 750)
+	var fit render.Camera
+	fit.Fit(800, board)
+
+	ox, oy, zoom := SpotlightCameraTarget(800, board, 400, 400, false, 0, 0)
+	if zoom <= fit.Zoom || zoom < 1.05 || zoom > 1.75 {
+		t.Fatalf("single Spotlight zoom = %v (fit=%v), want in [1.05, 1.75] > fit", zoom, fit.Zoom)
+	}
+	cam := render.Camera{OriginX: ox, OriginY: oy, Zoom: zoom}
+	sx, sy := cam.WorldToScreen(400, 400)
+	cx := float64(board.Min.X + board.Dx()/2)
+	cy := float64(board.Min.Y + board.Dy()/2)
+	if math.Hypot(sx-cx, sy-cy) > 1e-6 {
+		t.Fatalf("focused point screened at (%.2f, %.2f), want board center (%.2f, %.2f)", sx, sy, cx, cy)
+	}
+
+	// Close partner frames midpoint.
+	ox2, oy2, zoom2 := SpotlightCameraTarget(800, board, 300, 300, true, 340, 300)
+	cam2 := render.Camera{OriginX: ox2, OriginY: oy2, Zoom: zoom2}
+	mx, my := cam2.WorldToScreen(320, 300)
+	if math.Hypot(mx-cx, my-cy) > 1e-6 {
+		t.Fatalf("partner midpoint screened at (%.2f, %.2f), want (%.2f, %.2f)", mx, my, cx, cy)
+	}
+}
+
+func TestStoryBannerCoverageAndLayout(t *testing.T) {
+	for _, p := range presets.All() {
+		if PresetRuleBanner(p.ID) == "" {
+			t.Fatalf("preset %q missing PresetRuleBanner", p.ID)
+		}
+	}
+	for _, id := range []engine.ModuleID{
+		engine.ModuleNatural, engine.ModuleHawkDove, engine.ModuleAltruism, engine.ModulePD,
+		engine.ModuleRPS, engine.ModuleMarket, engine.ModuleEpidemic, engine.ModuleSandbox,
+	} {
+		if ModuleRuleBanner(id) == "" {
+			t.Fatalf("module %q missing ModuleRuleBanner", id)
+		}
+	}
+
+	sched := []engine.ScheduledChange{{Day: 25, Label: "Price ceiling"}}
+	got := StoryBannerText(engine.ModuleMarket, "market-ceiling-shock", 25, sched, false, nil, 0)
+	if !strings.HasPrefix(got, "Day 25 event: Price ceiling") {
+		t.Fatalf("scheduled StoryBannerText = %q", got)
+	}
+
+	w := engine.NewWorld(800, 300, engine.NewRNG(2))
+	idx := w.AddAgent(engine.Agent{X: 100, Y: 100})
+	w.Tick = 10
+	w.AddRichEvent(engine.Event{Kind: engine.EventTrade, Outcome: engine.OutcomeTradeDeal, Value: 30, TargetID: w.Agents[idx].ID})
+	spotBanner := StoryBannerText(engine.ModuleMarket, "market-ceiling-shock", 1, sched, true, w, w.Agents[idx].ID)
+	if spotBanner != "Spotlight: $30" {
+		t.Fatalf("spotlight StoryBannerText = %q, want %q", spotBanner, "Spotlight: $30")
+	}
+
+	for _, tc := range []struct {
+		w, h      int
+		collapsed bool
+		inspector bool
+		wantEmpty bool
+	}{
+		{1440, 900, false, false, false},
+		{1440, 900, false, true, false},
+		{1100, 700, false, false, false},
+		{1100, 700, true, true, false},
+		{1100, 700, false, true, true},
+	} {
+		lay := computeLayout(tc.w, tc.h, tc.collapsed, false, false, tc.inspector, false)
+		stage := lay.Stages[0]
+		hud := image.Rect(stage.Min.X+12, stage.Min.Y+26, stage.Min.X+276, stage.Min.Y+102)
+		ribbon := dayRibbonRect(stage, 240)
+		b := storyBannerRect(stage, hud, lay.Inspector, 320)
+		if tc.wantEmpty {
+			if !b.Empty() {
+				t.Fatalf("%dx%d cramped layout expected empty storyBannerRect, got %v", tc.w, tc.h, b)
+			}
+			continue
+		}
+		if b.Empty() {
+			t.Fatalf("%dx%d (collapsed=%v inspector=%v) storyBannerRect unexpectedly empty", tc.w, tc.h, tc.collapsed, tc.inspector)
+		}
+		if !b.In(stage) {
+			t.Fatalf("%dx%d storyBannerRect %v outside stage %v", tc.w, tc.h, b, stage)
+		}
+		if b.Overlaps(hud) || (tc.inspector && b.Overlaps(lay.Inspector)) || b.Overlaps(ribbon) {
+			t.Fatalf("%dx%d storyBannerRect %v overlaps hud=%v inspector=%v ribbon=%v", tc.w, tc.h, b, hud, lay.Inspector, ribbon)
+		}
 	}
 }
