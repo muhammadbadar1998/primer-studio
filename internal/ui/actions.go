@@ -102,6 +102,12 @@ func (a *App) toggleTheme() {
 	a.th = a.th.Toggle()
 }
 
+func (a *App) toggleMute() {
+	if a.sfx != nil {
+		a.sfx.ToggleMute()
+	}
+}
+
 func (a *App) triggerSupplyShock() bool {
 	s := a.activeSide()
 	if s == nil {

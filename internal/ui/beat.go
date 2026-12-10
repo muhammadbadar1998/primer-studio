@@ -130,15 +130,15 @@ func (b *dayBeat) syncAndTick(eng *engine.Engine, dt float64, enabled bool) {
 	}
 }
 
-func (b *dayBeat) observeDay(eng *engine.Engine, speed float64, enabled bool) {
+func (b *dayBeat) observeDay(eng *engine.Engine, speed float64, enabled bool) bool {
 	if !enabled || eng == nil {
-		return
+		return false
 	}
 	cur := eng.Day()
 	if cur < b.lastDay || cur > b.lastDay+1 {
 		b.clear()
 		b.lastDay = cur
-		return
+		return false
 	}
 	if cur == b.lastDay+1 {
 		b.lastDay = cur
@@ -153,8 +153,10 @@ func (b *dayBeat) observeDay(eng *engine.Engine, speed float64, enabled bool) {
 			b.animDur = anim
 			b.ribbonDur = ribbon
 			b.summary = sum
+			return true
 		}
 	}
+	return false
 }
 
 func (a *App) drawDayRibbon(dst *ebiten.Image, stage image.Rectangle, s *side, modID engine.ModuleID) {

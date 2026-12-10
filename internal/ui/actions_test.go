@@ -556,3 +556,26 @@ func TestStoryBannerCoverageAndLayout(t *testing.T) {
 		}
 	}
 }
+
+func TestMuteToggleAndShortcut(t *testing.T) {
+	app := NewApp()
+	if app.sfx == nil {
+		t.Fatal("NewApp().sfx is nil")
+	}
+	if app.sfx.Unlocked() {
+		t.Fatal("NewApp() should keep audio mixer locked until first user gesture")
+	}
+	if app.sfx.Muted() {
+		t.Fatal("NewApp() should start unmuted")
+	}
+
+	app.toggleMute()
+	if !app.sfx.Muted() {
+		t.Fatal("toggleMute() should mute sfx")
+	}
+
+	app.handleShortcuts(Input{JustKeys: map[ebiten.Key]bool{ebiten.KeyM: true}})
+	if app.sfx.Muted() {
+		t.Fatal("KeyM shortcut should unmute sfx")
+	}
+}
