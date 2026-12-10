@@ -361,3 +361,234 @@ func TestSoftSeparationOrderIndependentAndCalmBob(t *testing.T) {
 		}
 	}
 }
+
+func TestGazeVectorHeadingAndTargets(t *testing.T) {
+	w := engine.NewWorld(800, 300, engine.NewRNG(1))
+	a := engine.Agent{ID: 1, Alive: true, X: 200, Y: 200}
+	w.AddAgent(a)
+	partner := engine.Agent{ID: 2, Alive: true, X: 200, Y: 230}
+	w.AddAgent(partner)
+	w.AddFood(engine.FoodItem{ID: 10, X: 240, Y: 240, Amount: 1})
+
+	// Stationary with no targets or heading -> (0, 0).
+	if gx, gy := gazeVector(w, &w.Agents[0]); gx != 0 || gy != 0 {
+		t.Fatalf("stationary gaze = (%v, %v), want (0, 0)", gx, gy)
+	}
+
+	// Velocity takes top priority (strength 1.0).
+	w.Agents[0].VX, w.Agents[0].VY = 1.5, 0
+	gx, gy := gazeVector(w, &w.Agents[0])
+	if mag := math.Hypot(gx, gy); math.Abs(mag-1.0) > 1e-6 || gx <= 0 || gy <= 0 {
+		t.Fatalf("velocity (+X) gaze = (%v, %v) mag=%v, want (+,+), mag=1.0", gx, gy, mag)
+	}
+
+	// Partner gaze when stationary (strength 0.9, +Y -> iso (-, +)).
+	w.Agents[0].VX, w.Agents[0].VY = 0, 0
+	w.Agents[0].Partner = 2
+	gx, gy = gazeVector(w, &w.Agents[0])
+	if mag := math.Hypot(gx, gy); math.Abs(mag-0.9) > 1e-6 || gx >= 0 || gy <= 0 {
+		t.Fatalf("partner (+Y) gaze = (%v, %v) mag=%v, want (-,+), mag=0.9", gx, gy, mag)
+	}
+
+	// Food target gaze when no partner (strength 0.9, +X,+Y -> iso (0, +1)).
+	w.Agents[0].Partner = 0
+	w.Agents[0].Target = 10
+	gx, gy = gazeVector(w, &w.Agents[0])
+	if mag := math.Hypot(gx, gy); math.Abs(mag-0.9) > 1e-6 || math.Abs(gx) > 1e-6 || gy <= 0 {
+		t.Fatalf("food target (+X,+Y) gaze = (%v, %v) mag=%v, want (0,+), mag=0.9", gx, gy, mag)
+	}
+
+	// Heading fallback when stationary without partner or target (strength 0.55).
+	w.Agents[0].Target = 0
+	w.Agents[0].Heading = math.Pi / 2
+	gx, gy = gazeVector(w, &w.Agents[0])
+	if mag := math.Hypot(gx, gy); math.Abs(mag-0.55) > 1e-6 || gx >= 0 || gy <= 0 {
+		t.Fatalf("heading (pi/2) gaze = (%v, %v) mag=%v, want (-,+), mag=0.55", gx, gy, mag)
+	}
+}
+
+func TestBlobSquashStretchAndLunge(t *testing.T) {
+	sx, sy := blobSquashStretch(0, 0, 0, 0)
+	if sx != 1 || sy != 1 {
+		t.Fatalf("neutral squash/stretch = (%v, %v), want (1, 1)", sx, sy)
+	}
+	sxHop, syHop := blobSquashStretch(1.0, 0, 0, 0)
+	if sxHop >= 1 || syHop <= 1 {
+		t.Fatalf("hop squash/stretch = (%v, %v), want narrow+tall", sxHop, syHop)
+	}
+	sxEat, syEat := blobSquashStretch(0, 0.25, 0, 0)
+	if sxEat == 1 || syEat == 1 {
+		t.Fatalf("eat squash/stretch = (%v, %v), want non-unit deformation", sxEat, syEat)
+	}
+	sxSplit, sySplit := blobSquashStretch(0, 0, 0.20, 0)
+	if sxSplit == 1 || sySplit == 1 {
+		t.Fatalf("split squash/stretch = (%v, %v), want non-unit deformation", sxSplit, sySplit)
+	}
+	sxImp, syImp := blobSquashStretch(0, 0, 0, 1.0)
+	if sxImp <= 1 || syImp >= 1 {
+		t.Fatalf("impact squash/stretch = (%v, %v), want wide+squashed", sxImp, syImp)
+	}
+	for _, pair := range [][2]float64{
+		{sxHop, syHop}, {sxEat, syEat}, {sxSplit, sySplit}, {sxImp, syImp},
+	} {
+		if pair[0] < 0.72 || pair[0] > 1.35 || pair[1] < 0.72 || pair[1] > 1.35 {
+			t.Fatalf("squash/stretch %v exceeded clamp [0.72, 1.35]", pair)
+		}
+	}
+
+	if ox, oy := lungeOffset(1, 0, 0, 20); ox != 0 || oy != 0 {
+		t.Fatalf("zero impactT lunge = (%v, %v), want (0, 0)", ox, oy)
+	}
+	ox1, oy1 := lungeOffset(1, 0, 0.5, 20)
+	ox2, oy2 := lungeOffset(-1, 0, 0.5, 20)
+	if ox1 <= 0 || oy1 != 0 || math.Abs(ox1+ox2) > 1e-9 || oy2 != 0 {
+		t.Fatalf("lunge symmetry failed: (%v,%v) vs (%v,%v)", ox1, oy1, ox2, oy2)
+	}
+}
+
+func TestImpactEventTriggersFlashAndRecoil(t *testing.T) {
+	w := engine.NewWorld(800, 300, engine.NewRNG(2))
+	w.Tick = 10
+	w.AddAgent(engine.Agent{ID: 1, Alive: true, X: 100, Y: 100})
+	w.AddAgent(engine.Agent{ID: 2, Alive: true, X: 112, Y: 100})
+	w.Events = append(w.Events, engine.Event{
+		ID:        1,
+		Kind:      engine.EventContest,
+		Outcome:   engine.OutcomeFight,
+		TargetID:  1,
+		X:         100,
+		Y:         100,
+		X2:        112,
+		Y2:        100,
+		HasLink:   true,
+		StartTick: 10,
+		TTL:       20,
+	})
+
+	var arena Arena
+	arena.ingestEvents(w, false)
+	s1 := arena.smooth[1]
+	s2 := arena.smooth[2]
+	if s1.flashFrames != 3 || s2.flashFrames != 3 {
+		t.Fatalf("flashFrames = (%d, %d), want (3, 3)", s1.flashFrames, s2.flashFrames)
+	}
+	if s1.impactTimer <= 0 || s2.impactTimer <= 0 {
+		t.Fatalf("impactTimers = (%v, %v), want > 0", s1.impactTimer, s2.impactTimer)
+	}
+	if s1.lungeX <= 0 || math.Abs(float64(s1.lungeX+s2.lungeX)) > 1e-5 || math.Abs(float64(s1.lungeY+s2.lungeY)) > 1e-5 {
+		t.Fatalf("lunge/recoil not opposite: (%v,%v) vs (%v,%v)", s1.lungeX, s1.lungeY, s2.lungeX, s2.lungeY)
+	}
+
+	// Idempotent on repeated ingest of same event ID.
+	s1.flashFrames = 1
+	arena.smooth[1] = s1
+	arena.ingestEvents(w, false)
+	if arena.smooth[1].flashFrames != 1 {
+		t.Fatalf("re-ingested same event: flashFrames = %d, want 1", arena.smooth[1].flashFrames)
+	}
+
+	// Tick jump resets flash and kinetic timers.
+	arena.ingestEvents(w, true)
+	if arena.smooth[1].flashFrames != 0 || arena.smooth[1].impactTimer != 0 {
+		t.Fatalf("tickJump did not reset kinetic state: %+v", arena.smooth[1])
+	}
+}
+
+func TestParticlePoolZeroAllocAndKinds(t *testing.T) {
+	th := LightTheme()
+	w := engine.NewWorld(800, 300, engine.NewRNG(3))
+	w.Tick = 9
+	w.AddAgent(engine.Agent{ID: 1, Alive: true, X: 300, Y: 300, VX: 2.0, VY: 0.4})
+
+	var pool ParticlePool
+	pool.Update(w, th, 1.0/60.0, true)
+
+	w.Tick = 10
+	w.Events = append(w.Events,
+		engine.Event{ID: 1, Kind: engine.EventFood, X: 200, Y: 200, TargetID: 1, StartTick: 10, TTL: 20},
+		engine.Event{ID: 2, Kind: engine.EventContest, Outcome: engine.OutcomeFight, X: 250, Y: 250, X2: 260, Y2: 255, HasLink: true, StartTick: 10, TTL: 20},
+		engine.Event{ID: 3, Kind: engine.EventReproduced, X: 320, Y: 280, TargetID: 1, StartTick: 10, TTL: 20},
+	)
+	w.Tick = 10
+	pool.Update(w, th, 1.0/60.0, true)
+	// Trigger dust with tickDelta=1 and w.Tick - dustTick >= 4.
+	w.Tick = 13
+	pool.Update(w, th, 1.0/60.0, true)
+	w.Tick = 14
+	pool.Update(w, th, 1.0/60.0, true)
+
+	if pool.ActiveCount() == 0 {
+		t.Fatal("expected active particles after events and sprinting agent")
+	}
+	var seen [4]bool
+	for i := range pool.slots {
+		if pool.slots[i].active {
+			seen[pool.slots[i].kind] = true
+		}
+	}
+	for k, ok := range seen {
+		if !ok {
+			t.Fatalf("missing ParticleKind %d in active slots", k)
+		}
+	}
+
+	// Expire all particles cleanly.
+	for i := 0; i < 80; i++ {
+		w.Tick++
+		pool.Update(w, th, 1.0/30.0, false)
+	}
+	if pool.ActiveCount() != 0 {
+		t.Fatalf("expected all particles expired, got ActiveCount=%d", pool.ActiveCount())
+	}
+
+	// Zero heap allocations during steady-state particle emission & update.
+	w.Events = append(w.Events[:0], engine.Event{ID: 10, Kind: engine.EventFood, X: 200, Y: 200, StartTick: w.Tick, TTL: 20})
+	allocs := testing.AllocsPerRun(20, func() {
+		w.Tick++
+		w.Events[0].ID++
+		w.Events[0].StartTick = w.Tick
+		pool.Update(w, th, 1.0/60.0, true)
+	})
+	if allocs != 0 {
+		t.Fatalf("ParticlePool.Update allocated %v times per run, want 0", allocs)
+	}
+}
+
+func TestDayAtmosphereProgressionAndContrast(t *testing.T) {
+	luma := func(c [3]uint8) float64 {
+		return 0.2126*float64(c[0]) + 0.7152*float64(c[1]) + 0.0722*float64(c[2])
+	}
+	for _, th := range []*Theme{LightTheme(), DarkTheme()} {
+		if DayAtmosphere(th, -0.2) != DayAtmosphere(th, 0) {
+			t.Fatalf("DayAtmosphere did not clamp < 0 for dark=%v", th.Dark)
+		}
+		if DayAtmosphere(th, 1.4) != DayAtmosphere(th, 1) {
+			t.Fatalf("DayAtmosphere did not clamp > 1 for dark=%v", th.Dark)
+		}
+		morn := DayAtmosphere(th, 0.0)
+		noon := DayAtmosphere(th, 0.5)
+		dusk := DayAtmosphere(th, 1.0)
+		if morn.SheenShift >= 0 || noon.SheenShift != 0 || dusk.SheenShift <= 0 {
+			t.Fatalf("SheenShift progression invalid (dark=%v): morn=%v noon=%v dusk=%v", th.Dark, morn.SheenShift, noon.SheenShift, dusk.SheenShift)
+		}
+		if morn.DuskWash.A != 0 || noon.DuskWash.A != 0 || dusk.DuskWash.A == 0 {
+			t.Fatalf("DuskWash alpha invalid (dark=%v): morn=%d noon=%d dusk=%d", th.Dark, morn.DuskWash.A, noon.DuskWash.A, dusk.DuskWash.A)
+		}
+		if dusk.BoardTop == noon.BoardTop {
+			t.Fatalf("dusk BoardTop should shift from noon (dark=%v)", th.Dark)
+		}
+	}
+
+	dark := DarkTheme()
+	dusk := DayAtmosphere(dark, 1.0)
+	panelL := luma([3]uint8{dark.Panel.R, dark.Panel.G, dark.Panel.B})
+	boardL := luma([3]uint8{dusk.BoardTop.R, dusk.BoardTop.G, dusk.BoardTop.B})
+	charcoal := dark.Role(engine.RoleCharcoal)
+	charL := luma([3]uint8{charcoal.R, charcoal.G, charcoal.B})
+	if boardL-panelL < 35 {
+		t.Fatalf("dark dusk tabletop not distinct from panel: boardL=%.1f panelL=%.1f", boardL, panelL)
+	}
+	if math.Abs(boardL-charL) < 15 {
+		t.Fatalf("dark dusk tabletop lacks contrast vs charcoal predator: boardL=%.1f charL=%.1f", boardL, charL)
+	}
+}
