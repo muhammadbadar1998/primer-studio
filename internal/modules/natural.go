@@ -49,6 +49,7 @@ func init() {
 type Natural struct {
 	params     engine.Params
 	births     []int
+	clusters   [][2]float64
 	mutateHook func(*engine.Agent, *engine.RNG)
 }
 
@@ -81,11 +82,16 @@ func (m *Natural) SetParams(p engine.Params) error {
 	return nil
 }
 func (m *Natural) Clone() engine.Module {
-	return &Natural{params: m.Params(), births: append([]int(nil), m.births...)}
+	return &Natural{
+		params:   m.Params(),
+		births:   append([]int(nil), m.births...),
+		clusters: append([][2]float64(nil), m.clusters...),
+	}
 }
 
 func (m *Natural) Init(w *engine.World) {
 	m.births = m.births[:0]
+	m.clusters = m.clusters[:0]
 	p := m.params
 	w.MaxAgents = engine.Int(p, "max_agents", w.MaxAgents)
 	n := engine.Int(p, "starting_population", 80)
@@ -96,9 +102,10 @@ func (m *Natural) Init(w *engine.World) {
 	maxSize := engine.Float(p, "max_size", 2.0)
 	minSense := engine.Float(p, "min_sense", 20)
 	maxSense := engine.Float(p, "max_sense", 140)
+	inset := math.Min(engine.Float(p, "home_band", 45)*0.5, 22)
+	cx, cy := w.Bounds/2, w.Bounds/2
 	for i := 0; i < n; i++ {
-		x := w.RNG.Range(40, w.Bounds-40)
-		y := w.RNG.Range(40, w.Bounds-40)
+		x, y := PerimeterPoint(w.Bounds, inset, i, n, w.RNG)
 		a := engine.Agent{
 			X:          x,
 			Y:          y,
@@ -109,7 +116,7 @@ func (m *Natural) Init(w *engine.World) {
 			Sense:      w.RNG.Range(minSense*1.5, maxSense*0.65),
 			Energy:     energy,
 			Generation: 1,
-			Heading:    w.RNG.Range(0, 2*math.Pi),
+			Heading:    math.Atan2(cy-y, cx-x),
 		}
 		idx := w.AddAgent(a)
 		w.Agents[idx].Lineage = w.Agents[idx].ID
@@ -137,6 +144,7 @@ func (m *Natural) BeginDay(w *engine.World) {
 }
 
 func (m *Natural) spawnFood(w *engine.World) {
+	m.clusters = m.clusters[:0]
 	p := m.params
 	count := engine.Int(p, "food_count", 250)
 	if engine.Enum(p, "food_distribution", "uniform") == "seasonal" {
@@ -151,24 +159,30 @@ func (m *Natural) spawnFood(w *engine.World) {
 	if count <= 0 {
 		return
 	}
+	inset := 4.0
+	if w.Bounds > 120 {
+		inset = clamp(engine.Float(p, "home_band", 45)*0.95, 24, w.Bounds*0.22)
+	}
 	energy := engine.Float(p, "food_energy", 40)
 	switch engine.Enum(p, "food_distribution", "uniform") {
 	case "clusters":
 		clusters := engine.Int(p, "cluster_count", 6)
 		radius := engine.Float(p, "cluster_radius", 60)
-		cx := make([]float64, clusters)
-		cy := make([]float64, clusters)
+		centerLo := math.Min(w.Bounds/2, inset+20)
+		centerHi := math.Max(centerLo, w.Bounds-inset-20)
 		for i := 0; i < clusters; i++ {
-			cx[i] = w.RNG.Range(40, w.Bounds-40)
-			cy[i] = w.RNG.Range(40, w.Bounds-40)
+			m.clusters = append(m.clusters, [2]float64{
+				w.RNG.Range(centerLo, centerHi),
+				w.RNG.Range(centerLo, centerHi),
+			})
 		}
 		for i := 0; i < count; i++ {
 			c := i % clusters
 			angle := w.RNG.Range(0, 2*math.Pi)
 			r := math.Sqrt(w.RNG.Float64()) * radius
 			w.AddFood(engine.FoodItem{
-				X:      clamp(cx[c]+math.Cos(angle)*r, 4, w.Bounds-4),
-				Y:      clamp(cy[c]+math.Sin(angle)*r, 4, w.Bounds-4),
+				X:      clamp(m.clusters[c][0]+math.Cos(angle)*r, inset, w.Bounds-inset),
+				Y:      clamp(m.clusters[c][1]+math.Sin(angle)*r, inset, w.Bounds-inset),
 				Amount: energy,
 				Kind:   engine.FoodPellet,
 			})
@@ -176,8 +190,8 @@ func (m *Natural) spawnFood(w *engine.World) {
 	default:
 		for i := 0; i < count; i++ {
 			w.AddFood(engine.FoodItem{
-				X:      w.RNG.Range(4, w.Bounds-4),
-				Y:      w.RNG.Range(4, w.Bounds-4),
+				X:      w.RNG.Range(inset, w.Bounds-inset),
+				Y:      w.RNG.Range(inset, w.Bounds-inset),
 				Amount: energy,
 				Kind:   engine.FoodPellet,
 			})
@@ -222,55 +236,62 @@ func (m *Natural) Step(w *engine.World) {
 	p := m.params
 	w.RebuildGrids()
 	predation := engine.Bool(p, "predation", false)
+	repro := engine.Float(p, "reproduction_threshold", 2)
 	for i := range w.Agents {
 		a := &w.Agents[i]
 		if !a.Alive {
 			continue
 		}
-		foodIdx, hasFood := m.claimedFood(w, a)
-		if hasFood {
-			f := &w.Foods[foodIdx]
-			if Contact(a.X, a.Y, f.X, f.Y, 10+a.Size*5) {
-				a.Energy += f.Amount
-				a.Food++
-				a.FoodEatenToday++
-				a.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogFood, Other: int32(f.ID), Value: float32(f.Amount)})
-				w.AddEvent(engine.EventFood, f.X, f.Y, f.Amount, a.ID)
-				f.Amount = 0
-				f.ClaimA = 0
-				a.ClaimFood = 0
-			} else {
-				Steer(a, f.X, f.Y, a.Speed*1.9)
-			}
-		} else if predation {
-			prey, ok := m.findPrey(w, a)
-			if ok {
-				pi, _ := w.Find(prey)
-				q := &w.Agents[pi]
-				if Contact(a.X, a.Y, q.X, q.Y, 10+a.Size*5) {
-					gain := engine.Float(p, "predation_gain", 1.5)
-					Kill(w, q, engine.EventDied)
-					ApplyPayoff(a, gain)
-					w.AddRichEvent(engine.Event{
-						Kind:     engine.EventContest,
-						Outcome:  engine.OutcomePredation,
-						X:        a.X,
-						Y:        a.Y,
-						X2:       q.X,
-						Y2:       q.Y,
-						HasLink:  true,
-						Value:    gain,
-						TargetID: a.ID,
-					})
+		returningHome := a.Food >= repro || (w.DayProgress() > 0.7 && a.Food >= 1)
+		if returningHome {
+			a.ClaimFood = 0
+			Steer(a, a.HomeX, a.HomeY, a.Speed*1.85)
+		} else {
+			foodIdx, hasFood := m.claimedFood(w, a)
+			if hasFood {
+				f := &w.Foods[foodIdx]
+				if Contact(a.X, a.Y, f.X, f.Y, 10+a.Size*5) {
+					a.Energy += f.Amount
+					a.Food++
+					a.FoodEatenToday++
+					a.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogFood, Other: int32(f.ID), Value: float32(f.Amount)})
+					w.AddEvent(engine.EventFood, f.X, f.Y, f.Amount, a.ID)
+					f.Amount = 0
+					f.ClaimA = 0
 					a.ClaimFood = 0
 				} else {
-					Steer(a, q.X, q.Y, a.Speed*2.1)
+					Steer(a, f.X, f.Y, a.Speed*1.9)
+				}
+			} else if predation {
+				prey, ok := m.findPrey(w, a)
+				if ok {
+					pi, _ := w.Find(prey)
+					q := &w.Agents[pi]
+					if Contact(a.X, a.Y, q.X, q.Y, 10+a.Size*5) {
+						gain := engine.Float(p, "predation_gain", 1.5)
+						Kill(w, q, engine.EventDied)
+						ApplyPayoff(a, gain)
+						w.AddRichEvent(engine.Event{
+							Kind:     engine.EventContest,
+							Outcome:  engine.OutcomePredation,
+							X:        a.X,
+							Y:        a.Y,
+							X2:       q.X,
+							Y2:       q.Y,
+							HasLink:  true,
+							Value:    gain,
+							TargetID: a.ID,
+						})
+						a.ClaimFood = 0
+					} else {
+						Steer(a, q.X, q.Y, a.Speed*2.1)
+					}
+				} else {
+					m.wanderOrHome(w, a)
 				}
 			} else {
 				m.wanderOrHome(w, a)
 			}
-		} else {
-			m.wanderOrHome(w, a)
 		}
 		a.Energy -= m.EnergyCost(a.Size, a.Speed, a.Sense)
 		if a.Energy <= 0 {
@@ -432,7 +453,33 @@ func (m *Natural) Visual(w *engine.World, a *engine.Agent) engine.AgentVisual {
 	return engine.AgentVisual{Role: role, Accessory: accessory, Ring: ring, Alpha: 1}
 }
 
-func (m *Natural) Overlays(w *engine.World) []engine.Overlay { return nil }
+func (m *Natural) Overlays(w *engine.World) []engine.Overlay {
+	band := clamp(engine.Float(m.params, "home_band", 45), 16, w.Bounds*0.25)
+	out := []engine.Overlay{
+		{
+			Kind:  engine.OverlayRect,
+			X:     band,
+			Y:     band,
+			X2:    w.Bounds - band,
+			Y2:    w.Bounds - band,
+			Color: engine.RoleNeutral,
+			Label: "Foraging field",
+		},
+	}
+	if engine.Enum(m.params, "food_distribution", "uniform") == "clusters" {
+		r := engine.Float(m.params, "cluster_radius", 60)
+		for _, c := range m.clusters {
+			out = append(out, engine.Overlay{
+				Kind:   engine.OverlayCircle,
+				X:      c[0],
+				Y:      c[1],
+				Radius: r,
+				Color:  engine.RoleTertiary,
+			})
+		}
+	}
+	return out
+}
 
 func (m *Natural) Story(w *engine.World) engine.StageStory {
 	p := m.params

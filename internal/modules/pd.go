@@ -2,6 +2,7 @@ package modules
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/muhammadbadar1998/primer-studio/internal/engine"
 )
@@ -105,10 +106,20 @@ func (m *PD) Init(w *engine.World) {
 	m.coopActions, m.totalActions = 0, 0
 	p := m.params
 	w.MaxAgents = engine.Int(p, "max_agents", w.MaxAgents)
-	trees := engine.Int(p, "trees", 6)
+	trees := max(1, engine.Int(p, "trees", 6))
 	m.trees = m.trees[:0]
+	cx, cy := w.Bounds/2, w.Bounds/2
+	ring := w.Bounds * 0.27
+	jitter := w.Bounds * 0.04
 	for i := 0; i < trees; i++ {
-		m.trees = append(m.trees, treeSpot{X: w.RNG.Range(80, w.Bounds-80), Y: w.RNG.Range(80, w.Bounds-80)})
+		if trees == 1 {
+			m.trees = append(m.trees, treeSpot{X: cx, Y: cy})
+			continue
+		}
+		ang := 2 * math.Pi * float64(i) / float64(trees)
+		tx := clamp(cx+math.Cos(ang)*ring+w.RNG.Range(-jitter, jitter), 70, w.Bounds-70)
+		ty := clamp(cy+math.Sin(ang)*ring+w.RNG.Range(-jitter, jitter), 70, w.Bounds-70)
+		m.trees = append(m.trees, treeSpot{X: tx, Y: ty})
 	}
 	energy := engine.Float(p, "starting_energy", 100)
 	counts := []int{
@@ -246,19 +257,38 @@ func (m *PD) pairAgents(w *engine.World) {
 		w.Agents[ai].MemoryPartner = b
 		w.Agents[bi].MemoryPartner = a
 	}
-	pairIndex := 0
+	pairSlots := make([][2]int, 0, len(alive)/2)
+	perTree := make([]int, len(m.trees))
 	for _, id := range alive {
 		i, _ := w.Find(id)
 		a := &w.Agents[i]
 		a.Partner = m.pairs[id]
+		a.Target = 0
 		if a.Partner == 0 || id > a.Partner {
 			continue
 		}
-		spot := m.trees[pairIndex%len(m.trees)]
-		pairIndex++
-		bi, _ := w.Find(a.Partner)
-		w.Agents[i].HomeX, w.Agents[i].HomeY = spot.X, spot.Y
-		w.Agents[bi].HomeX, w.Agents[bi].HomeY = spot.X, spot.Y
+		ti := len(pairSlots) % len(m.trees)
+		perTree[ti]++
+		pairSlots = append(pairSlots, [2]int{id, a.Partner})
+	}
+	slotAtTree := make([]int, len(m.trees))
+	for idxPair, pair := range pairSlots {
+		ti := idxPair % len(m.trees)
+		spot := m.trees[ti]
+		slot := slotAtTree[ti]
+		slotAtTree[ti]++
+		nAt := max(1, perTree[ti])
+		ang := 2 * math.Pi * float64(slot) / float64(nAt)
+		ringR := 32.0 + 18.0*float64(slot/8)
+		bx := clamp(spot.X+math.Cos(ang)*ringR, 20, w.Bounds-20)
+		by := clamp(spot.Y+math.Sin(ang)*ringR, 20, w.Bounds-20)
+		tx, ty := -math.Sin(ang), math.Cos(ang)
+		ai, _ := w.Find(pair[0])
+		bi, _ := w.Find(pair[1])
+		w.Agents[ai].HomeX = clamp(bx-tx*8, 12, w.Bounds-12)
+		w.Agents[ai].HomeY = clamp(by-ty*8, 12, w.Bounds-12)
+		w.Agents[bi].HomeX = clamp(bx+tx*8, 12, w.Bounds-12)
+		w.Agents[bi].HomeY = clamp(by+ty*8, 12, w.Bounds-12)
 	}
 }
 
@@ -362,7 +392,9 @@ func (m *PD) payoff(own, opp int) float64 {
 }
 
 func (m *PD) Step(w *engine.World) {
-	rounds := engine.Int(m.params, "rounds", 6)
+	rounds := max(1, engine.Int(m.params, "rounds", 6))
+	roundInterval := max(4, w.TicksPerDay/(rounds*3))
+	flushDay := w.TicksPerDay > 0 && w.TickInDay >= w.TicksPerDay-2
 	for i := range w.Agents {
 		a := &w.Agents[i]
 		if !a.Alive || a.Traded {
@@ -381,46 +413,57 @@ func (m *PD) Step(w *engine.World) {
 			continue
 		}
 		partner := &w.Agents[pi]
-		atSpot := Contact(a.X, a.Y, a.HomeX, a.HomeY, 26) && Contact(partner.X, partner.Y, partner.HomeX, partner.HomeY, 26)
+		atSpot := Contact(a.X, a.Y, a.HomeX, a.HomeY, 18) && Contact(partner.X, partner.Y, partner.HomeX, partner.HomeY, 18)
 		if !atSpot {
-			Steer(a, a.HomeX, a.HomeY, 1.9)
+			Steer(a, a.HomeX, a.HomeY, 2.2)
 			Bound(a, w)
 			continue
 		}
-		cc, cd, dd := 0, 0, 0
-		for r := 0; r < rounds; r++ {
-			actA, actB := m.PlayRound(w, a, partner, r)
-			switch {
-			case actA == ActionCooperate && actB == ActionCooperate:
-				cc++
-			case actA == ActionDefect && actB == ActionDefect:
-				dd++
-			default:
-				cd++
+		if a.ID > partner.ID || partner.Traded || a.Target >= rounds {
+			continue
+		}
+		if a.Target > 0 && !flushDay && w.Tick-a.LastInteractionTick < roundInterval {
+			continue
+		}
+		ttl := roundInterval + 12
+		if ttl > 45 {
+			ttl = 45
+		}
+		for a.Target < rounds {
+			actA, actB := m.PlayRound(w, a, partner, a.Target)
+			a.Target++
+			partner.Target = a.Target
+			a.LastInteractionTick = w.Tick
+			partner.LastInteractionTick = w.Tick
+
+			outcome := engine.OutcomeCoopBetrayed
+			if actA == ActionCooperate && actB == ActionCooperate {
+				outcome = engine.OutcomeCoopMutual
+			} else if actA == ActionDefect && actB == ActionDefect {
+				outcome = engine.OutcomeDefectMutual
+			}
+			w.AddRichEvent(engine.Event{
+				Kind:     engine.EventContest,
+				Outcome:  outcome,
+				X:        a.X,
+				Y:        a.Y,
+				X2:       partner.X,
+				Y2:       partner.Y,
+				HasLink:  true,
+				Value:    a.LastPayoff,
+				TargetID: a.ID,
+				TTL:      ttl,
+			})
+			if !flushDay {
+				break
 			}
 		}
-		outcome := engine.OutcomeDefectMutual
-		switch {
-		case cc >= cd && cc >= dd:
-			outcome = engine.OutcomeCoopMutual
-		case cd > 0 && cd >= dd:
-			outcome = engine.OutcomeCoopBetrayed
+		if a.Target >= rounds {
+			a.Traded = true
+			partner.Traded = true
+			a.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogContest, Other: int32(partner.ID), Value: float32(a.DailyPayoff)})
+			partner.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogContest, Other: int32(a.ID), Value: float32(partner.DailyPayoff)})
 		}
-		a.Traded = true
-		partner.Traded = true
-		a.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogContest, Other: int32(partner.ID), Value: float32(a.DailyPayoff)})
-		partner.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogContest, Other: int32(a.ID), Value: float32(partner.DailyPayoff)})
-		w.AddRichEvent(engine.Event{
-			Kind:     engine.EventContest,
-			Outcome:  outcome,
-			X:        a.X,
-			Y:        a.Y,
-			X2:       partner.X,
-			Y2:       partner.Y,
-			HasLink:  true,
-			Value:    a.DailyPayoff,
-			TargetID: a.ID,
-		})
 	}
 }
 
@@ -550,7 +593,7 @@ func (m *PD) Overlays(w *engine.World) []engine.Overlay {
 
 func (m *PD) Story(w *engine.World) engine.StageStory {
 	var counts [7]int
-	paired, played := 0, 0
+	paired, played, inProgress := 0, 0, 0
 	for i := range w.Agents {
 		a := &w.Agents[i]
 		if !a.Alive {
@@ -563,11 +606,13 @@ func (m *PD) Story(w *engine.World) engine.StageStory {
 			paired++
 			if a.Traded {
 				played++
+			} else if a.Target > 0 {
+				inProgress++
 			}
 		}
 	}
 	phase := "Heading to Trees"
-	if played > 0 && played < paired {
+	if inProgress > 0 || (played > 0 && played < paired) {
 		phase = "Playing Rounds"
 	} else if paired > 0 && played >= paired {
 		phase = "Rounds Complete"
