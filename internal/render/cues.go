@@ -1,0 +1,132 @@
+package render
+
+import (
+	"image/color"
+
+	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/vector"
+	"github.com/muhammadbadar1998/primer-studio/internal/engine"
+)
+
+// CueKind classifies a compact iconic world-event micro-cue.
+type CueKind uint8
+
+const (
+	CueNone CueKind = iota
+	CueClash
+	CueSteal
+	CueShare
+	CueWin
+	CueTrade
+	CueNoDeal
+	CueAlarm
+	CueInfect
+	CueRecover
+	CueSplit
+	CueMutate
+	CueFlee
+)
+
+// EventCueKind maps a world event to its iconic micro-cue.
+func EventCueKind(e engine.Event) CueKind {
+	switch e.Outcome {
+	case engine.OutcomeFight, engine.OutcomeDefectMutual, engine.OutcomePredation:
+		return CueClash
+	case engine.OutcomeSteal, engine.OutcomeCoopBetrayed:
+		return CueSteal
+	case engine.OutcomeShare, engine.OutcomeCoopMutual:
+		return CueShare
+	case engine.OutcomeDominated:
+		return CueWin
+	case engine.OutcomeTradeDeal:
+		return CueTrade
+	case engine.OutcomeNoDeal:
+		return CueNoDeal
+	case engine.OutcomeAlarmCall:
+		return CueAlarm
+	case engine.OutcomeInfect:
+		return CueInfect
+	}
+	switch e.Kind {
+	case engine.EventContest:
+		return CueClash
+	case engine.EventTrade:
+		return CueTrade
+	case engine.EventCall, engine.EventWarned:
+		return CueAlarm
+	case engine.EventInfected:
+		return CueInfect
+	case engine.EventRecovered:
+		return CueRecover
+	case engine.EventReproduced:
+		return CueSplit
+	case engine.EventMutated:
+		return CueMutate
+	case engine.EventFled:
+		return CueFlee
+	default:
+		return CueNone
+	}
+}
+
+func drawEventCue(dst *ebiten.Image, th *Theme, txt *Text, cx, cy float32, cue CueKind, clr color.RGBA, fade float64) {
+	if cue == CueNone || fade <= 0 {
+		return
+	}
+	const r = float32(8.5)
+	bg := WithAlpha(th.Panel, uint8(0xDC*fade))
+	ring := WithAlpha(clr, uint8(0xC8*fade))
+	fg := WithAlpha(clr, uint8(0xFF*fade))
+	vector.FillCircle(dst, cx, cy, r, bg, true)
+	vector.StrokeCircle(dst, cx, cy, r, 1.3, ring, true)
+
+	switch cue {
+	case CueClash:
+		drawCrossMark(dst, cx, cy, 3.6, 1.6, fg)
+	case CueSteal:
+		vector.StrokeLine(dst, cx-3.4, cy+2.4, cx+0.4, cy-0.8, 1.5, fg, true)
+		vector.StrokeLine(dst, cx+0.4, cy-0.8, cx-0.8, cy-2.6, 1.5, fg, true)
+		vector.StrokeLine(dst, cx-0.8, cy-2.6, cx+3.4, cy-2.6, 1.5, fg, true)
+		vector.StrokeLine(dst, cx+3.4, cy-2.6, cx+3.0, cy+1.0, 1.5, fg, true)
+	case CueShare:
+		vector.StrokeLine(dst, cx-3.6, cy+0.2, cx-1.0, cy+2.8, 1.7, fg, true)
+		vector.StrokeLine(dst, cx-1.0, cy+2.8, cx+3.8, cy-2.8, 1.7, fg, true)
+	case CueWin:
+		vector.StrokeLine(dst, cx-3.6, cy+1.8, cx, cy-2.6, 1.7, fg, true)
+		vector.StrokeLine(dst, cx, cy-2.6, cx+3.6, cy+1.8, 1.7, fg, true)
+	case CueTrade:
+		if txt != nil {
+			txt.DrawCentered(dst, "$", float64(cx), float64(cy)-5.5, 10, fg, true, false)
+		} else {
+			vector.StrokeLine(dst, cx, cy-4.0, cx, cy+4.0, 1.4, fg, true)
+			vector.StrokeCircle(dst, cx, cy, 2.5, 1.3, fg, true)
+		}
+	case CueNoDeal:
+		vector.StrokeCircle(dst, cx, cy, 3.6, 1.4, fg, true)
+		vector.StrokeLine(dst, cx-2.6, cy+2.6, cx+2.6, cy-2.6, 1.4, fg, true)
+	case CueAlarm:
+		vector.StrokeLine(dst, cx, cy-4.0, cx, cy+0.8, 1.8, fg, true)
+		vector.FillCircle(dst, cx, cy+3.3, 1.1, fg, true)
+	case CueInfect:
+		vector.FillCircle(dst, cx, cy, 2.0, fg, true)
+		for _, off := range [][2]float32{{0, -4.1}, {0, 4.1}, {-3.6, -2.1}, {3.6, 2.1}, {-3.6, 2.1}, {3.6, -2.1}} {
+			vector.StrokeLine(dst, cx+off[0]*0.45, cy+off[1]*0.45, cx+off[0], cy+off[1], 1.2, fg, true)
+		}
+	case CueRecover:
+		vector.StrokeLine(dst, cx-3.5, cy, cx+3.5, cy, 1.7, fg, true)
+		vector.StrokeLine(dst, cx, cy-3.5, cx, cy+3.5, 1.7, fg, true)
+	case CueSplit:
+		vector.FillCircle(dst, cx-2.3, cy, 2.0, fg, true)
+		vector.FillCircle(dst, cx+2.3, cy, 2.0, fg, true)
+	case CueMutate:
+		vector.StrokeLine(dst, cx-3.8, cy, cx+3.8, cy, 1.4, fg, true)
+		vector.StrokeLine(dst, cx, cy-3.8, cx, cy+3.8, 1.4, fg, true)
+		vector.StrokeLine(dst, cx-2.2, cy-2.2, cx+2.2, cy+2.2, 1.1, fg, true)
+		vector.StrokeLine(dst, cx-2.2, cy+2.2, cx+2.2, cy-2.2, 1.1, fg, true)
+	case CueFlee:
+		vector.StrokeLine(dst, cx-3.8, cy-2.6, cx-1.0, cy, 1.5, fg, true)
+		vector.StrokeLine(dst, cx-3.8, cy+2.6, cx-1.0, cy, 1.5, fg, true)
+		vector.StrokeLine(dst, cx+0.4, cy-2.6, cx+3.4, cy, 1.5, fg, true)
+		vector.StrokeLine(dst, cx+0.4, cy+2.6, cx+3.4, cy, 1.5, fg, true)
+	}
+}

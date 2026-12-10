@@ -137,3 +137,159 @@ func TestEventLabelOutcomesAndBadgeOverlap(t *testing.T) {
 		t.Fatal("expected badgesOverlap false outside 4px margin")
 	}
 }
+
+func TestBlobRadiusScaleAndFloor(t *testing.T) {
+	if got := BlobRadius(1.0, 1.0); math.Abs(got-15.0) > 1e-9 {
+		t.Fatalf("BlobRadius(1, 1) = %v, want 15.0", got)
+	}
+	if got := BlobRadius(1.0, 0.5); math.Abs(got-7.5) > 1e-9 {
+		t.Fatalf("BlobRadius(1, 0.5) = %v, want 7.5", got)
+	}
+	if got := BlobRadius(0.5, 0.1); got != 7.2 {
+		t.Fatalf("BlobRadius(0.5, 0.1) = %v, want 7.2 floor", got)
+	}
+	if got := BlobRadius(-1.0, 1.0); math.Abs(got-7.5) > 1e-9 {
+		t.Fatalf("BlobRadius(-1, 1) = %v, want 7.5 (clamped size)", got)
+	}
+}
+
+func TestWalkBobStationaryAndMoving(t *testing.T) {
+	if lift, frac := walkBob(10, 1, 0, 0, 10); lift != 0 || frac != 0 {
+		t.Fatalf("stationary walkBob = (%v, %v), want (0, 0)", lift, frac)
+	}
+	if lift, frac := walkBob(10, 1, 0.05, 0.05, 10); lift != 0 || frac != 0 {
+		t.Fatalf("sub-threshold walkBob = (%v, %v), want (0, 0)", lift, frac)
+	}
+	maxLift := 0.0
+	for tick := 0; tick < 20; tick++ {
+		lift, frac := walkBob(tick, 7, 1.5, 0, 10)
+		if lift < 0 || lift > 1.6+1e-9 || frac < 0 || frac > 1+1e-9 {
+			t.Fatalf("tick %d out of bounds: lift=%v frac=%v", tick, lift, frac)
+		}
+		if lift > maxLift {
+			maxLift = lift
+		}
+	}
+	if maxLift <= 0.1 {
+		t.Fatalf("moving blob did not bounce: maxLift=%v", maxLift)
+	}
+}
+
+func TestSoftSeparationUnstacksClumps(t *testing.T) {
+	makeOrder := func() []drawAgent {
+		order := make([]drawAgent, 0, 6)
+		for id := 1; id <= 5; id++ {
+			order = append(order, drawAgent{
+				a:      &engine.Agent{ID: id, Alive: true},
+				sx:     200,
+				sy:     200,
+				radius: 10,
+			})
+		}
+		order = append(order, drawAgent{
+			a:      &engine.Agent{ID: 6, Alive: true},
+			sx:     500,
+			sy:     300,
+			radius: 10,
+		})
+		return order
+	}
+
+	var a1, a2 Arena
+	o1 := makeOrder()
+	o2 := makeOrder()
+	a1.separateDrawAgents(o1, 0.5)
+	a2.separateDrawAgents(o2, 0.5)
+
+	if o1[5].sx != 500 || o1[5].sy != 300 {
+		t.Fatalf("far agent moved to (%v, %v), want (500, 300)", o1[5].sx, o1[5].sy)
+	}
+	for i := 0; i < 5; i++ {
+		if o1[i].sx != o2[i].sx || o1[i].sy != o2[i].sy {
+			t.Fatalf("non-deterministic separation at %d: (%v,%v) vs (%v,%v)", i, o1[i].sx, o1[i].sy, o2[i].sx, o2[i].sy)
+		}
+		for j := i + 1; j < 5; j++ {
+			d := math.Hypot(float64(o1[i].sx-o1[j].sx), float64(o1[i].sy-o1[j].sy))
+			if d < 1.0 {
+				t.Fatalf("clump agents %d and %d stayed stacked (dist=%v)", i, j, d)
+			}
+		}
+	}
+
+	// Dense heap must respect maxDisp clamp.
+	heap := make([]drawAgent, 25)
+	for i := range heap {
+		heap[i] = drawAgent{a: &engine.Agent{ID: i + 1, Alive: true}, sx: 300, sy: 300, radius: 10}
+	}
+	a1.separateDrawAgents(heap, 0.5)
+	maxDisp := 26.0 // max(10*2.6, 20*0.5)
+	for i := range heap {
+		d := math.Hypot(float64(heap[i].sx-300), float64(heap[i].sy-300))
+		if d > maxDisp+1e-3 {
+			t.Fatalf("dense heap agent %d exceeded maxDisp: %v > %v", i, d, maxDisp)
+		}
+	}
+}
+
+func TestPickAgentUsesSeparatedFrontmostOrder(t *testing.T) {
+	arena := Arena{
+		order: []drawAgent{
+			{a: &engine.Agent{ID: 1, Alive: true}, sx: 100, sy: 100, bobY: 0, radius: 10, visual: engine.AgentVisual{Alpha: 1}},
+			{a: &engine.Agent{ID: 2, Alive: true}, sx: 104, sy: 102, bobY: 4, radius: 10, visual: engine.AgentVisual{Alpha: 1}},
+			{a: &engine.Agent{ID: 3, Alive: true}, sx: 104, sy: 102, bobY: 0, radius: 10, visual: engine.AgentVisual{Alpha: 0}},
+		},
+	}
+	if got := arena.PickAgent(104, 98, 2); got != 2 {
+		t.Fatalf("PickAgent(104, 98) = %d, want 2 (frontmost visible)", got)
+	}
+	if got := arena.PickAgent(300, 300, 5); got != 0 {
+		t.Fatalf("PickAgent(300, 300) = %d, want 0", got)
+	}
+}
+
+func TestEventCueKindCoverage(t *testing.T) {
+	cases := []struct {
+		ev   engine.Event
+		want CueKind
+	}{
+		{engine.Event{Outcome: engine.OutcomeFight}, CueClash},
+		{engine.Event{Outcome: engine.OutcomeSteal}, CueSteal},
+		{engine.Event{Outcome: engine.OutcomeShare}, CueShare},
+		{engine.Event{Outcome: engine.OutcomeDominated}, CueWin},
+		{engine.Event{Outcome: engine.OutcomeTradeDeal}, CueTrade},
+		{engine.Event{Outcome: engine.OutcomeNoDeal}, CueNoDeal},
+		{engine.Event{Outcome: engine.OutcomeAlarmCall}, CueAlarm},
+		{engine.Event{Outcome: engine.OutcomeInfect}, CueInfect},
+		{engine.Event{Kind: engine.EventRecovered}, CueRecover},
+		{engine.Event{Kind: engine.EventReproduced}, CueSplit},
+		{engine.Event{Kind: engine.EventMutated}, CueMutate},
+		{engine.Event{Kind: engine.EventFled}, CueFlee},
+		{engine.Event{Kind: engine.EventDied}, CueNone},
+	}
+	for _, tc := range cases {
+		if got := EventCueKind(tc.ev); got != tc.want {
+			t.Fatalf("EventCueKind(%+v) = %v, want %v", tc.ev, got, tc.want)
+		}
+	}
+}
+
+func TestTabletopThemeContrast(t *testing.T) {
+	luma := func(c [3]uint8) float64 {
+		return 0.2126*float64(c[0]) + 0.7152*float64(c[1]) + 0.0722*float64(c[2])
+	}
+	dark := DarkTheme()
+	panelL := luma([3]uint8{dark.Panel.R, dark.Panel.G, dark.Panel.B})
+	boardL := luma([3]uint8{dark.BoardTop.R, dark.BoardTop.G, dark.BoardTop.B})
+	charcoal := dark.Role(engine.RoleCharcoal)
+	charL := luma([3]uint8{charcoal.R, charcoal.G, charcoal.B})
+	if boardL-panelL < 35 {
+		t.Fatalf("dark tabletop not distinct from panel: boardL=%.1f panelL=%.1f", boardL, panelL)
+	}
+	if math.Abs(boardL-charL) < 15 {
+		t.Fatalf("dark tabletop lacks contrast vs charcoal predator: boardL=%.1f charL=%.1f", boardL, charL)
+	}
+	light := LightTheme()
+	if light.BoardTop == light.Panel {
+		t.Fatal("light tabletop should be warmer/distinct from pure white panel")
+	}
+}

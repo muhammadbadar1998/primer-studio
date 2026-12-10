@@ -33,15 +33,15 @@ func (f *FoodRenderer) Draw(dst *ebiten.Image, th *Theme, cam Camera, w *engine.
 			kind = 0
 		}
 		sx, sy := cam.WorldToScreen(food.X, food.Y)
-		scale := cam.Zoom
+		scale := cam.Zoom * 1.25
 		switch engine.FoodKind(kind) {
 		case engine.FoodPair:
 			scale *= 1.1
 		case engine.FoodTree:
 			scale *= 1.35
 		}
-		if scale < 0.55 {
-			scale = 0.55
+		if scale < 0.72 {
+			scale = 0.72
 		}
 		f.op.GeoM.Reset()
 		f.op.ColorScale.Reset()
