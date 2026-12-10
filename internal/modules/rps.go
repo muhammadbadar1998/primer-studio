@@ -310,3 +310,34 @@ func (m *RPS) Visual(w *engine.World, a *engine.Agent) engine.AgentVisual {
 }
 
 func (m *RPS) Overlays(w *engine.World) []engine.Overlay { return nil }
+
+func (m *RPS) Story(w *engine.World) engine.StageStory {
+	mode := engine.Enum(m.params, "mode", "spatial")
+	phase := "Spatial Contests"
+	if mode != "spatial" {
+		phase = "Well-Mixed Contests"
+	}
+	var counts [3]int
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		if !a.Alive {
+			continue
+		}
+		if a.Morph >= 0 && a.Morph < 3 {
+			counts[a.Morph]++
+		}
+	}
+	return engine.StageStory{
+		Phase:   phase,
+		Summary: fmt.Sprintf("R > S > P > R · %d bouts today", m.interactions),
+		Legend: []engine.LegendItem{
+			{Label: "Rock", Detail: "beats Scissors, loses to Paper", Role: engine.RoleSecondary, Swatch: engine.SwatchBlob, Count: counts[MorphRock], HasCount: true},
+			{Label: "Paper", Detail: "beats Rock, loses to Scissors", Role: engine.RoleSky, Swatch: engine.SwatchBlob, Count: counts[MorphPaper], HasCount: true},
+			{Label: "Scissors", Detail: "beats Paper, loses to Rock", Role: engine.RoleTertiary, Swatch: engine.SwatchBlob, Count: counts[MorphScissors], HasCount: true},
+		},
+	}
+}
+
+func (m *RPS) BriefLabel(w *engine.World, a *engine.Agent) string {
+	return fmt.Sprintf("%s #%d · pay %+.1f", MorphName(a.Morph), a.ID, a.DailyPayoff)
+}

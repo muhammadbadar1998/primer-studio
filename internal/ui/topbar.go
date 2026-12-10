@@ -10,6 +10,8 @@ import (
 	"github.com/muhammadbadar1998/primer-studio/internal/render"
 )
 
+const speedSegmentWidth = 205
+
 type rightPacker struct {
 	right int
 	y     int
@@ -151,7 +153,7 @@ func (a *App) drawTopBar(dst *ebiten.Image) {
 			speedIdx = i
 		}
 	}
-	speedRect := pack.next(168)
+	speedRect := pack.next(speedSegmentWidth)
 	if newIdx := a.tk.segmented(dst, "speed", speedRect, speeds, speedIdx); newIdx != speedIdx {
 		a.setSpeed(speedVals[newIdx])
 	}

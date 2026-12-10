@@ -27,6 +27,14 @@ type Plot struct {
 	X, Y, W, H float64
 }
 
+const (
+	ChartTopPad    = 26.0
+	ChartBottomPad = 32.0 // ticks at +3..+16, xLabel at +18..+31
+)
+
+func chartXTickY(p Plot) float64  { return p.Y + p.H + 3 }
+func chartXLabelY(p Plot) float64 { return p.Y + p.H + 18 }
+
 func (p Plot) XOf(x, minX, maxX float64) float64 {
 	if maxX <= minX {
 		return p.X + p.W/2
@@ -46,7 +54,7 @@ func DrawFrame(dst *ebiten.Image, th *Theme, txt *Text, p Plot, title, xLabel, y
 	txt.Draw(dst, title, p.X, p.Y-24, 13, th.Text, true, false)
 	if xLabel != "" {
 		lw, _ := txt.Measure(xLabel, 10, false, false)
-		txt.Draw(dst, xLabel, p.X+p.W-lw, p.Y+p.H+15, 10, th.Muted, false, false)
+		txt.Draw(dst, xLabel, p.X+(p.W-lw)/2, chartXLabelY(p), 10, th.Muted, false, false)
 	}
 	if yLabel != "" {
 		txt.Draw(dst, yLabel, p.X, p.Y-12, 10, th.Muted, false, false)
@@ -70,7 +78,16 @@ func DrawFrame(dst *ebiten.Image, th *Theme, txt *Text, p Plot, title, xLabel, y
 		gridPath.LineTo(float32(x), float32(p.Y+p.H))
 		label := axisLabel(xv, spanX)
 		w, _ := txt.Measure(label, 10, false, false)
-		txt.Draw(dst, label, x-w/2, p.Y+p.H+4, 10, th.Muted, false, false)
+		tx := x - w/2
+		if p.W >= w {
+			if tx < p.X {
+				tx = p.X
+			}
+			if tx+w > p.X+p.W {
+				tx = p.X + p.W - w
+			}
+		}
+		txt.Draw(dst, label, tx, chartXTickY(p), 10, th.Muted, false, false)
 	}
 	for _, yv := range axisTicks(minY, maxY, yTarget) {
 		y := p.YOf(yv, minY, maxY)

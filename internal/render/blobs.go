@@ -245,7 +245,13 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 		} else if isHover {
 			vector.StrokeCircle(dst, da.sx, da.sy, da.radius+3.4, 1.2, WithAlpha(th.Accent, 0xB0), true)
 		}
-		label := da.visual.Label
+		label := ""
+		if st, ok := m.(engine.Storyteller); ok {
+			label = st.BriefLabel(w, da.a)
+		}
+		if label == "" {
+			label = da.visual.Label
+		}
 		if label == "" {
 			label = "#" + itoa(int64(da.a.ID))
 		}

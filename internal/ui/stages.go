@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"strconv"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/muhammadbadar1998/primer-studio/internal/engine"
@@ -18,6 +19,8 @@ type stageStats struct {
 	live        bool
 	metrics     []engine.Metric
 	groups      []engine.GroupCount
+	story       engine.StageStory
+	hasStory    bool
 	nextDay     int
 	nextLabel   string
 	hasNext     bool
@@ -84,7 +87,8 @@ func (a *App) drawStages(dst *ebiten.Image) {
 
 		overlaysOpen := a.modal != modalNone || a.tk.menuBlocking() || a.tk.active != "" || a.tk.inputBlocked()
 		posX, posY := a.in.MX, a.in.MY
-		inBoard := rectContains(board, posX, posY) && !lay.overUI(posX, posY) && !overlaysOpen
+		overStageCard := rectContains(s.hudRect, posX, posY) || rectContains(s.legendRect, posX, posY)
+		inBoard := rectContains(board, posX, posY) && !lay.overUI(posX, posY) && !overStageCard && !overlaysOpen
 		if !overlaysOpen && inBoard {
 			if a.in.JustDown {
 				a.dragActive = true
@@ -143,6 +147,10 @@ func (a *App) drawStages(dst *ebiten.Image) {
 			stats.events = len(w.Events)
 			stats.snapshots = len(h.Snapshots)
 			stats.telemetry = len(h.Telemetry)
+			if st, ok := m.(engine.Storyteller); ok {
+				stats.story = st.Story(w)
+				stats.hasStory = true
+			}
 			if s.scrubbed >= 0 {
 				if tel, ok := h.TelemetryAt(s.scrubbed); ok {
 					stats.metrics = tel.Metrics
@@ -214,7 +222,9 @@ func (a *App) drawStages(dst *ebiten.Image) {
 			}
 		}
 
-		a.drawStageStats(dst, stageRect, s, stats, i)
+		hudRect := a.drawStageStats(dst, stageRect, s, stats, i)
+		s.hudRect = hudRect
+		s.legendRect = a.drawStageLegend(dst, stageRect, hudRect, stats, i)
 		a.drawStatusStrip(dst, stageRect, s)
 	}
 
@@ -224,41 +234,59 @@ func (a *App) drawStages(dst *ebiten.Image) {
 	}
 }
 
-func (a *App) drawStageStats(dst *ebiten.Image, stage image.Rectangle, s *side, stats stageStats, index int) {
-	cardW := 236.0
-	cardH := 74.0
+func (a *App) drawStageStats(dst *ebiten.Image, stage image.Rectangle, s *side, stats stageStats, index int) image.Rectangle {
+	cardW := 264.0
+	cardH := 76.0
+	if stats.hasNext {
+		cardH = 88.0
+	}
 	if stage.Dx() < 520 {
-		cardW = 196
+		cardW = 216
 	}
 	x := float64(stage.Min.X) + 12
 	y := float64(stage.Min.Y) + 26
 	render.FillRoundRect(dst, float32(x), float32(y), float32(cardW), float32(cardH), 8, render.WithAlpha(a.th.PanelAlt, 0xE8))
 	render.StrokeRoundRect(dst, float32(x), float32(y), float32(cardW), float32(cardH), 8, 1, render.WithAlpha(a.th.Border, 0xD0))
-	a.tk.txt.Draw(dst, fmt.Sprintf("Day %d", stats.day), x+10, y+6, 17, a.th.Text, true, false)
-	pop := fmt.Sprintf("Population %d", stats.population)
+	a.tk.txt.Draw(dst, fmt.Sprintf("Day %d", stats.day), x+10, y+6, 16, a.th.Text, true, false)
+	pop := fmt.Sprintf("Pop %d", stats.population)
 	pw, _ := a.tk.txt.Measure(pop, 11, false, true)
 	a.tk.txt.Draw(dst, pop, x+cardW-10-pw, y+10, 11, a.th.Muted, false, true)
 	progress := 0.0
 	if stats.ticksPerDay > 0 {
 		progress = float64(stats.tickInDay) / float64(stats.ticksPerDay)
 	}
-	render.FillRoundRect(dst, float32(x)+10, float32(y)+30, float32(cardW-20), 4, 2, a.th.Panel)
-	render.FillRoundRect(dst, float32(x)+10, float32(y)+30, float32((cardW-20)*progress), 4, 2, a.th.Accent)
-	chipX := x + 10
-	chipY := y + 42
-	for _, metric := range stats.metrics {
-		if chipX > x+cardW-60 {
-			break
+	barY := y + 32.0
+	barW := cardW - 20
+	if stats.hasStory && stats.story.Phase != "" {
+		phase := a.tk.txt.Truncate(stats.story.Phase, cardW*0.56, 10, true, false)
+		phW, _ := a.tk.txt.Measure(phase, 10, true, false)
+		a.tk.txt.Draw(dst, phase, x+cardW-10-phW, y+28, 10, a.th.Accent, true, false)
+		barW = math.Max(40, cardW-20-phW-8)
+		barY = y + 33
+	}
+	render.FillRoundRect(dst, float32(x)+10, float32(barY), float32(barW), 4, 2, a.th.Panel)
+	render.FillRoundRect(dst, float32(x)+10, float32(barY), float32(barW*progress), 4, 2, a.th.Accent)
+
+	if stats.hasStory && stats.story.Summary != "" {
+		summary := a.tk.txt.Truncate(stats.story.Summary, cardW-20, 10, false, false)
+		a.tk.txt.Draw(dst, summary, x+10, y+47, 10, a.th.Text, false, false)
+	} else {
+		chipX := x + 10
+		chipY := y + 44
+		for _, metric := range stats.metrics {
+			if chipX > x+cardW-60 {
+				break
+			}
+			text := fmt.Sprintf("%s %s", metric.Label, formatFloat(metric.Value))
+			tw, _ := a.tk.txt.Measure(text, 10, false, false)
+			render.FillRoundRect(dst, float32(chipX), float32(chipY), float32(tw)+10, 17, 5, render.WithAlpha(a.th.Panel, 0xD0))
+			a.tk.txt.Draw(dst, text, chipX+5, chipY+3, 10, a.th.Muted, false, false)
+			chipX += tw + 16
 		}
-		text := fmt.Sprintf("%s %s", metric.Label, formatFloat(metric.Value))
-		tw, _ := a.tk.txt.Measure(text, 10, false, false)
-		render.FillRoundRect(dst, float32(chipX), float32(chipY), float32(tw)+10, 17, 5, render.WithAlpha(a.th.Panel, 0xD0))
-		a.tk.txt.Draw(dst, text, chipX+5, chipY+3, 10, a.th.Muted, false, false)
-		chipX += tw + 16
 	}
 	if stats.hasNext {
 		label := fmt.Sprintf("Next: %s (day %d)", stats.nextLabel, stats.nextDay)
-		a.tk.txt.Draw(dst, a.tk.txt.Truncate(label, cardW-20, 9, false, false), x+10, y+cardH-14, 9, a.th.Role(engine.RoleSecondary), false, false)
+		a.tk.txt.Draw(dst, a.tk.txt.Truncate(label, cardW-20, 9, false, false), x+10, y+cardH-16, 9, a.th.Role(engine.RoleSecondary), false, false)
 	}
 
 	if a.debugHUD {
@@ -296,6 +324,84 @@ func (a *App) drawStageStats(dst *ebiten.Image, stage image.Rectangle, s *side, 
 		a.tk.txt.Draw(dst, hint, hintX, float64(stage.Max.Y)-19, 10, a.th.Muted, false, false)
 	}
 	_ = index
+	return image.Rect(int(x), int(y), int(x+cardW), int(y+cardH))
+}
+
+func (a *App) drawStageLegend(dst *ebiten.Image, stage image.Rectangle, hud image.Rectangle, stats stageStats, index int) image.Rectangle {
+	if !stats.hasStory || len(stats.story.Legend) == 0 {
+		return image.Rectangle{}
+	}
+	cardW := 220.0
+	if stage.Dx() < 520 {
+		cardW = 186
+	}
+	x := float64(hud.Min.X)
+	y := float64(hud.Max.Y) + 8
+	const headH = 24.0
+	const rowH = 19.0
+
+	maxBottom := float64(stage.Max.Y) - 26
+	if a.debugHUD {
+		maxBottom = math.Min(maxBottom, float64(stage.Max.Y)-156)
+	}
+	if y+headH > maxBottom {
+		return image.Rectangle{}
+	}
+
+	visibleRows := 0
+	if a.legendOpen {
+		maxRows := int((maxBottom - y - headH - 6) / rowH)
+		if maxRows < 0 {
+			maxRows = 0
+		}
+		visibleRows = len(stats.story.Legend)
+		if visibleRows > maxRows {
+			visibleRows = maxRows
+		}
+	}
+	cardH := headH
+	if visibleRows > 0 {
+		cardH += float64(visibleRows)*rowH + 6
+	}
+	cardRect := image.Rect(int(x), int(y), int(x+cardW), int(y+cardH))
+	render.FillRoundRect(dst, float32(x), float32(y), float32(cardW), float32(cardH), 8, render.WithAlpha(a.th.PanelAlt, 0xE2))
+	render.StrokeRoundRect(dst, float32(x), float32(y), float32(cardW), float32(cardH), 8, 1, render.WithAlpha(a.th.Border, 0xC8))
+
+	a.tk.txt.Draw(dst, "KEY", x+10, y+6, 9, a.th.Muted, true, false)
+	toggleLabel := "▾"
+	if !a.legendOpen {
+		toggleLabel = "▸"
+	}
+	toggleRect := image.Rect(int(x+cardW)-26, int(y)+2, int(x+cardW)-4, int(y+headH)-2)
+	if a.tk.button(dst, fmt.Sprintf("stage-legend-toggle-%d", index), toggleRect, toggleLabel, buttonGhost) {
+		a.legendOpen = !a.legendOpen
+	}
+	if a.tk.hover(toggleRect) {
+		a.tk.noteTooltip("Toggle visual legend (L).")
+	}
+
+	for r := 0; r < visibleRows; r++ {
+		item := stats.story.Legend[r]
+		rowY := y + headH + float64(r)*rowH
+		rowRect := image.Rect(int(x)+4, int(rowY), int(x+cardW)-4, int(rowY+rowH))
+		if item.Detail != "" && a.tk.hover(rowRect) {
+			render.FillRoundRect(dst, float32(rowRect.Min.X), float32(rowRect.Min.Y), float32(rowRect.Dx()), float32(rowRect.Dy()), 4, render.WithAlpha(a.th.Panel, 0xA0))
+			a.tk.noteTooltip(item.Label + " — " + item.Detail)
+		}
+		render.DrawLegendSwatch(dst, a.th, float32(x+16), float32(rowY+9.5), item)
+		rightReserve := 10.0
+		if item.HasCount {
+			cs := strconv.Itoa(item.Count)
+			cw, _ := a.tk.txt.Measure(cs, 10, false, true)
+			a.tk.txt.Draw(dst, cs, x+cardW-10-cw, rowY+3, 10, a.th.Muted, false, true)
+			rightReserve = cw + 18
+		}
+		labelW := cardW - 30 - rightReserve
+		if labelW > 12 {
+			a.tk.txt.Draw(dst, a.tk.txt.Truncate(item.Label, labelW, 10, false, false), x+29, rowY+3, 10, a.th.Text, false, false)
+		}
+	}
+	return cardRect
 }
 
 func (a *App) drawStatusStrip(dst *ebiten.Image, stage image.Rectangle, s *side) {

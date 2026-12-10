@@ -46,3 +46,15 @@ func TestAxisLabelRoundsWideRanges(t *testing.T) {
 		t.Fatalf("axisLabel(0.5, 1.2) = %q, want 0.500", got)
 	}
 }
+
+func TestDrawFrameXLabelAndTicksDoNotOverlapAndStayInBounds(t *testing.T) {
+	p := Plot{X: 46, Y: 26, W: 600, H: 180}
+	tickY := chartXTickY(p)
+	labelY := chartXLabelY(p)
+	if tickY+13 > labelY {
+		t.Fatalf("x ticks (%v) overlap x label (%v)", tickY, labelY)
+	}
+	if labelY+13 > p.Y+p.H+ChartBottomPad {
+		t.Fatalf("x label bottom (%v) exceeds ChartBottomPad (%v)", labelY+13, p.Y+p.H+ChartBottomPad)
+	}
+}

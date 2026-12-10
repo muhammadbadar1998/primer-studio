@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/muhammadbadar1998/primer-studio/internal/assets"
 	"github.com/muhammadbadar1998/primer-studio/internal/engine"
 	"github.com/muhammadbadar1998/primer-studio/internal/render"
 )
@@ -146,5 +147,47 @@ func TestHandleShortcutsModalAndTheme(t *testing.T) {
 	a.handleShortcuts(Input{JustKeys: map[ebiten.Key]bool{ebiten.KeyEscape: true}})
 	if a.inspectorOpen {
 		t.Fatal("Escape did not close inspector")
+	}
+}
+
+func TestSpeedPillsAndABToastFitWithoutTruncation(t *testing.T) {
+	fonts, err := assets.Load()
+	if err != nil {
+		t.Fatalf("assets.Load: %v", err)
+	}
+	txt := render.NewText(fonts)
+
+	speeds := []string{"½x", "1x", "2x", "5x", "20x"}
+	segW := float64(speedSegmentWidth) / float64(len(speeds))
+	availSegW := (segW - 2) - 12
+	for _, s := range speeds {
+		if got := txt.Truncate(s, availSegW, 12, true, false); got != s {
+			t.Fatalf("speed pill %q truncated to %q in availW=%.2f (segmentWidth=%d)", s, got, availSegW, speedSegmentWidth)
+		}
+	}
+
+	const splitToast = "A/B split restarted both sides from day 0 with the shared seed"
+	tw, _ := txt.Measure(splitToast, 10, false, false)
+	w := toastWidth(tw, 1100)
+	if got := txt.Truncate(splitToast, w-20, 10, false, false); got != splitToast {
+		t.Fatalf("A/B split toast truncated to %q in width %.2f", got, w)
+	}
+}
+
+func TestKeyLTogglesLegend(t *testing.T) {
+	a := &App{
+		th:         render.DarkTheme(),
+		tk:         newToolkit(nil),
+		legendOpen: true,
+	}
+	a.sides[0] = &side{eng: testEngine(t, engine.ModuleNatural, 1), label: "A", scrubbed: -1}
+
+	a.handleShortcuts(Input{JustKeys: map[ebiten.Key]bool{ebiten.KeyL: true}})
+	if a.legendOpen {
+		t.Fatal("KeyL did not close legend")
+	}
+	a.handleShortcuts(Input{JustKeys: map[ebiten.Key]bool{ebiten.KeyL: true}})
+	if !a.legendOpen {
+		t.Fatal("KeyL did not reopen legend")
 	}
 }

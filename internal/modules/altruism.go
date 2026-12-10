@@ -520,3 +520,85 @@ func (m *Altruism) Visual(w *engine.World, a *engine.Agent) engine.AgentVisual {
 }
 
 func (m *Altruism) Overlays(w *engine.World) []engine.Overlay { return nil }
+
+func (m *Altruism) Story(w *engine.World) engine.StageStory {
+	mode := engine.Enum(m.params, "recognition", "green_beard")
+	phase := "Kin Selection"
+	switch mode {
+	case "green_beard":
+		phase = "Green-Beard Patrol"
+	case "unconditional":
+		phase = "Unconditional Calls"
+	}
+	if m.calls > 0 {
+		phase = "Alarm Calls Active"
+	}
+	trueBeard, fakeBeard, altruistNoBeard, selfishNoBeard, predators := 0, 0, 0, 0, 0
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		if !a.Alive {
+			continue
+		}
+		if a.Kind == 1 {
+			predators++
+			continue
+		}
+		switch {
+		case a.AltruismGene == 1 && a.TagGene == 1:
+			trueBeard++
+		case a.AltruismGene == 0 && a.TagGene == 1:
+			fakeBeard++
+		case a.AltruismGene == 1 && a.TagGene == 0:
+			altruistNoBeard++
+		default:
+			selfishNoBeard++
+		}
+	}
+	treesLeft := 0
+	for i := range w.Foods {
+		if w.Foods[i].Amount > 0 {
+			treesLeft++
+		}
+	}
+	var legend []engine.LegendItem
+	if mode == "green_beard" {
+		legend = []engine.LegendItem{
+			{Label: "True Beard", Detail: "warns same-tag neighbors", Role: engine.RoleTertiary, Accessory: engine.AccessoryBeard, Swatch: engine.SwatchBlob, Count: trueBeard, HasCount: true},
+			{Label: "Fake Beard", Detail: "wears beard, never calls", Role: engine.RoleNeutral, Accessory: engine.AccessoryBeard, Swatch: engine.SwatchBlob, Count: fakeBeard, HasCount: true},
+		}
+		if altruistNoBeard > 0 {
+			legend = append(legend, engine.LegendItem{Label: "Altruist", Detail: "calls without beard", Role: engine.RoleTertiary, Accessory: engine.AccessoryHalo, Swatch: engine.SwatchBlob, Count: altruistNoBeard, HasCount: true})
+		}
+		legend = append(legend, engine.LegendItem{Label: "Selfish", Detail: "forages, never calls", Role: engine.RoleNeutral, Swatch: engine.SwatchBlob, Count: selfishNoBeard, HasCount: true})
+	} else {
+		legend = []engine.LegendItem{
+			{Label: "Altruist", Detail: "emits risky alarm calls", Role: engine.RoleTertiary, Accessory: engine.AccessoryHalo, Swatch: engine.SwatchBlob, Count: altruistNoBeard + trueBeard, HasCount: true},
+			{Label: "Selfish", Detail: "never calls", Role: engine.RoleNeutral, Swatch: engine.SwatchBlob, Count: selfishNoBeard + fakeBeard, HasCount: true},
+		}
+	}
+	legend = append(legend,
+		engine.LegendItem{Label: "Predator", Detail: "hunts foragers", Role: engine.RoleCharcoal, Accessory: engine.AccessoryCrest, Swatch: engine.SwatchBlob, Count: predators, HasCount: true},
+		engine.LegendItem{Label: "Food tree", Detail: "shared foraging site", Role: engine.RoleTertiary, Swatch: engine.SwatchFoodTree, Count: treesLeft, HasCount: true},
+	)
+	return engine.StageStory{
+		Phase:   phase,
+		Summary: fmt.Sprintf("%d calls · %d pred. deaths · %d trees", m.calls, m.predDeaths, treesLeft),
+		Legend:  legend,
+	}
+}
+
+func (m *Altruism) BriefLabel(w *engine.World, a *engine.Agent) string {
+	if a.Kind == 1 {
+		return fmt.Sprintf("Predator #%d", a.ID)
+	}
+	role := "Selfish"
+	switch {
+	case a.AltruismGene == 1 && a.TagGene == 1:
+		role = "True Beard"
+	case a.AltruismGene == 0 && a.TagGene == 1:
+		role = "Fake Beard"
+	case a.AltruismGene == 1:
+		role = "Altruist"
+	}
+	return fmt.Sprintf("%s #%d · food %.1f", role, a.ID, a.Food)
+}

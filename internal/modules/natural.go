@@ -423,6 +423,72 @@ func (m *Natural) Visual(w *engine.World, a *engine.Agent) engine.AgentVisual {
 
 func (m *Natural) Overlays(w *engine.World) []engine.Overlay { return nil }
 
+func (m *Natural) Story(w *engine.World) engine.StageStory {
+	p := m.params
+	predation := engine.Bool(p, "predation", false)
+	repro := engine.Float(p, "reproduction_threshold", 2)
+	phase := "Foraging"
+	if w.DayProgress() > 0.7 {
+		phase = "Returning Home"
+	}
+	fast, steady, predators, lowEnergy, sated, ready := 0, 0, 0, 0, 0, 0
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		if !a.Alive {
+			continue
+		}
+		if a.Speed > 1.15 {
+			fast++
+		} else {
+			steady++
+		}
+		if predation && a.Size > 1.15 {
+			predators++
+		}
+		if a.Energy < 15 {
+			lowEnergy++
+		}
+		if a.Food >= 1 {
+			sated++
+		}
+		if a.Food >= repro {
+			ready++
+		}
+	}
+	foodLeft := 0
+	for i := range w.Foods {
+		if w.Foods[i].Amount > 0 {
+			foodLeft++
+		}
+	}
+	legend := []engine.LegendItem{
+		{Label: "Fast (>1.15)", Detail: "higher speed, higher energy cost", Role: engine.RoleSky, Swatch: engine.SwatchBlob, Count: fast, HasCount: true},
+		{Label: "Steady", Detail: "body radius scales with size", Role: engine.RolePrimary, Swatch: engine.SwatchBlob, Count: steady, HasCount: true},
+	}
+	if predation {
+		legend = append(legend, engine.LegendItem{Label: "Predator", Detail: "large enough to hunt smaller blobs", Role: engine.RolePrimary, Accessory: engine.AccessoryCrest, Swatch: engine.SwatchBlob, Count: predators, HasCount: true})
+	}
+	legend = append(legend, engine.LegendItem{Label: "Food pellet", Detail: "1 survives · 2 reproduces", Role: engine.RoleTertiary, Swatch: engine.SwatchFoodPellet, Count: foodLeft, HasCount: true})
+	if lowEnergy > 0 {
+		legend = append(legend, engine.LegendItem{Label: "Low energy", Detail: "energy below 15", Role: engine.RoleSecondary, Ring: engine.RingExposed, Swatch: engine.SwatchRing, Count: lowEnergy, HasCount: true})
+	}
+	return engine.StageStory{
+		Phase:   phase,
+		Summary: fmt.Sprintf("%d food left · %d sated · %d ready to split", foodLeft, sated, ready),
+		Legend:  legend,
+	}
+}
+
+func (m *Natural) BriefLabel(w *engine.World, a *engine.Agent) string {
+	role := "Steady"
+	if engine.Bool(m.params, "predation", false) && a.Size > 1.15 {
+		role = "Predator"
+	} else if a.Speed > 1.15 {
+		role = "Fast"
+	}
+	return fmt.Sprintf("%s #%d · %.0f food · E %.0f", role, a.ID, a.Food, a.Energy)
+}
+
 func describeLog(a *engine.Agent) []string {
 	out := make([]string, 0, a.LogCount)
 	for i := 0; i < a.LogCount; i++ {
