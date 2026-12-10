@@ -56,6 +56,7 @@ func (a *App) loadPreset(p presets.Preset) {
 	a.analyticsTab = tabPopulation
 	a.inspectorOpen = false
 	a.modal = modalNone
+	a.paramRev++
 	a.toast("Loaded "+p.Name, false)
 }
 
@@ -87,6 +88,7 @@ func (a *App) setModule(id engine.ModuleID) {
 		a.tk.scrolls["sidebar"] = 0
 	}
 	a.playing = false
+	a.paramRev++
 	a.toast("Module: "+m.Info().Name, false)
 }
 
@@ -112,6 +114,7 @@ func (a *App) triggerSupplyShock() bool {
 		return false
 	}
 	a.toast("Supply shock triggered", false)
+	a.paramRev++
 	return true
 }
 
@@ -169,6 +172,7 @@ func (a *App) setSplit(on bool) {
 		a.toast("A/B split disabled; keeping the active side", false)
 	}
 	a.playing = false
+	a.paramRev++
 }
 
 func (a *App) applyParamValue(spec engine.ParamSpec, value any) {
@@ -187,6 +191,7 @@ func (a *App) applyParamValue(spec engine.ParamSpec, value any) {
 		a.playing = false
 		s.selectedID = 0
 	}
+	a.paramRev++
 }
 
 func (a *App) applySeed(seed int64) {
@@ -202,6 +207,7 @@ func (a *App) applySeed(seed int64) {
 	}
 	a.seedText = strconv.FormatInt(seed, 10)
 	a.playing = false
+	a.paramRev++
 	a.toast(fmt.Sprintf("Seed set to %d; run restarted", seed), false)
 }
 
@@ -222,6 +228,7 @@ func (a *App) branchAt(day int) {
 	a.sides[a.active].scrubbed = -1
 	a.playing = false
 	a.modal = modalNone
+	a.paramRev++
 	a.toast(fmt.Sprintf("Branched from day %d; future history discarded", day), false)
 }
 
@@ -406,6 +413,7 @@ func (a *App) applyScenario(sc storage.Scenario) error {
 	a.inspectorOpen = false
 	a.seedText = strconv.FormatInt(sc.Seed, 10)
 	a.configName = sc.Name
+	a.paramRev++
 	return nil
 }
 

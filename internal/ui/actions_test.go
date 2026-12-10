@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"image"
 	"strings"
 	"testing"
 
@@ -223,6 +224,66 @@ func TestToggleThemeAndSupplyShock(t *testing.T) {
 	a.sides[0].scrubbed = -1
 	if !a.triggerSupplyShock() {
 		t.Fatal("expected triggerSupplyShock to succeed on live market module")
+	}
+}
+
+func TestChartCacheKeyInvalidation(t *testing.T) {
+	e := testEngine(t, engine.ModuleNatural, 7)
+	e.StepDay()
+	a := &App{
+		th:           render.DarkTheme(),
+		analyticsTab: tabPopulation,
+	}
+	a.sides[0] = &side{eng: e, label: "A", scrubbed: -1}
+	rect := image.Rect(0, 0, 800, 240)
+
+	k0 := a.buildChartCacheKey(tabPopulation, rect)
+	// Mid-day ticks must not invalidate cached charts once telemetry exists.
+	e.StepTick()
+	e.StepTick()
+	kMid := a.buildChartCacheKey(tabPopulation, rect)
+	if k0 != kMid {
+		t.Fatalf("mid-day tick invalidated cache key: %+v vs %+v", k0, kMid)
+	}
+
+	// Day advance invalidates.
+	e.StepDay()
+	kDay := a.buildChartCacheKey(tabPopulation, rect)
+	if kDay == k0 {
+		t.Fatal("day advance did not invalidate chart cache key")
+	}
+
+	// Theme toggle invalidates.
+	a.toggleTheme()
+	kTheme := a.buildChartCacheKey(tabPopulation, rect)
+	if kTheme == kDay {
+		t.Fatal("theme toggle did not invalidate chart cache key")
+	}
+
+	// Param edit invalidates via paramRev.
+	a.applyParamValue(engine.ParamSpec{Key: "food_count", Apply: engine.ApplyLive}, 180)
+	kParam := a.buildChartCacheKey(tabPopulation, rect)
+	if kParam == kTheme {
+		t.Fatal("param edit did not invalidate chart cache key")
+	}
+
+	// Scrubbing invalidates.
+	a.sides[0].scrubbed = 0
+	kScrub := a.buildChartCacheKey(tabPopulation, rect)
+	if kScrub == kParam {
+		t.Fatal("scrubbing did not invalidate chart cache key")
+	}
+
+	// Resize invalidates.
+	kResize := a.buildChartCacheKey(tabPopulation, image.Rect(0, 0, 900, 240))
+	if kResize == kScrub {
+		t.Fatal("resize did not invalidate chart cache key")
+	}
+
+	// Tab switch invalidates.
+	kTab := a.buildChartCacheKey(tabTraits, image.Rect(0, 0, 900, 240))
+	if kTab == kResize {
+		t.Fatal("tab switch did not invalidate chart cache key")
 	}
 }
 

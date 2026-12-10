@@ -19,6 +19,7 @@ import (
 type side struct {
 	eng        *engine.Engine
 	cam        render.Camera
+	arena      render.Arena
 	specs      []engine.ParamSpec
 	selectedID int
 	follow     bool
@@ -37,6 +38,24 @@ type telemetryCacheKey struct {
 	before  int
 	length  int
 	lastDay int
+}
+
+type chartCacheKey struct {
+	tab      string
+	active   int
+	split    bool
+	dark     bool
+	w, h     int
+	engA     *engine.Engine
+	engB     *engine.Engine
+	dayA     int
+	dayB     int
+	lenA     int
+	lenB     int
+	scrubA   int
+	scrubB   int
+	tickA    int
+	paramRev uint64
 }
 
 type toast struct {
@@ -60,9 +79,13 @@ type App struct {
 	th      *render.Theme
 	tk      *toolkit
 	board   render.Board
-	arena   render.Arena
 	food    render.FoodRenderer
 	effects render.Effects
+
+	paramRev uint64
+	chartBuf *ebiten.Image
+	chartKey chartCacheKey
+	chartOp  ebiten.DrawImageOptions
 
 	provider    storage.Provider
 	providerErr string
@@ -515,6 +538,7 @@ func (a *App) resetActive() {
 	s.scrubbed = -1
 	s.fitPending = true
 	a.playing = false
+	a.paramRev++
 	a.toast("Reset to day 0", false)
 }
 

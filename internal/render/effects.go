@@ -13,7 +13,9 @@ const effectRingSize = 48
 // Effects draws short, batched rings for eating, reproduction, contests,
 // infection, death, and other actions so state changes do not pop abruptly.
 type Effects struct {
-	ring *ebiten.Image
+	ring   *ebiten.Image
+	op     ebiten.DrawImageOptions
+	chosen []int
 }
 
 func (e *Effects) Draw(dst *ebiten.Image, th *Theme, cam Camera, w *engine.World) {
@@ -22,7 +24,7 @@ func (e *Effects) Draw(dst *ebiten.Image, th *Theme, cam Camera, w *engine.World
 		vector.StrokeCircle(e.ring, effectRingSize/2, effectRingSize/2, 16, 3, color.RGBA{0xFF, 0xFF, 0xFF, 0xFF}, true)
 	}
 	const limit = 16
-	chosen := make([]int, 0, limit)
+	chosen := e.chosen[:0]
 	for i := len(w.Events) - 1; i >= 0 && len(chosen) < limit; i-- {
 		ev := &w.Events[i]
 		if effectStyle(ev.Kind, th) == nil {
@@ -30,6 +32,7 @@ func (e *Effects) Draw(dst *ebiten.Image, th *Theme, cam Camera, w *engine.World
 		}
 		chosen = append(chosen, i)
 	}
+	e.chosen = chosen
 	for j := len(chosen) - 1; j >= 0; j-- {
 		ev := &w.Events[chosen[j]]
 		style := effectStyle(ev.Kind, th)
@@ -82,9 +85,11 @@ func effectStyle(kind engine.EventKind, th *Theme) *effectStyleData {
 
 func (e *Effects) drawRing(dst *ebiten.Image, sx, sy, radius float64, clr color.RGBA) {
 	scale := radius / 16
-	op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
-	op.ColorScale.ScaleWithColor(clr)
-	op.GeoM.Scale(scale, scale)
-	op.GeoM.Translate(sx-effectRingSize/2*scale, sy-effectRingSize/2*scale)
-	dst.DrawImage(e.ring, op)
+	e.op.GeoM.Reset()
+	e.op.ColorScale.Reset()
+	e.op.Filter = ebiten.FilterLinear
+	e.op.ColorScale.ScaleWithColor(clr)
+	e.op.GeoM.Scale(scale, scale)
+	e.op.GeoM.Translate(sx-effectRingSize/2*scale, sy-effectRingSize/2*scale)
+	dst.DrawImage(e.ring, &e.op)
 }
