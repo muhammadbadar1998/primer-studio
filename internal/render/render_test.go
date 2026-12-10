@@ -520,7 +520,7 @@ func TestParticlePoolZeroAllocAndKinds(t *testing.T) {
 	if pool.ActiveCount() == 0 {
 		t.Fatal("expected active particles after events and sprinting agent")
 	}
-	var seen [4]bool
+	var seen [5]bool
 	for i := range pool.slots {
 		if pool.slots[i].active {
 			seen[pool.slots[i].kind] = true
@@ -590,5 +590,81 @@ func TestDayAtmosphereProgressionAndContrast(t *testing.T) {
 	}
 	if math.Abs(boardL-charL) < 15 {
 		t.Fatalf("dark dusk tabletop lacks contrast vs charcoal predator: boardL=%.1f charL=%.1f", boardL, charL)
+	}
+}
+
+func TestScreenShakeDecayAndIntensity(t *testing.T) {
+	sh := ScreenShake{Intensity: 1.0}
+	if ox, oy := sh.Update(0.016); ox != 0 || oy != 0 {
+		t.Fatalf("idle ScreenShake returned (%v, %v), want (0, 0)", ox, oy)
+	}
+	sh.Add(0.8)
+	sh.phase = 0.2
+	ox, oy := sh.Update(0.016)
+	if ox == 0 && oy == 0 {
+		t.Fatal("active ScreenShake returned (0, 0)")
+	}
+	for i := 0; i < 40; i++ {
+		sh.Update(0.02)
+	}
+	if ox2, oy2 := sh.Update(0.02); ox2 != 0 || oy2 != 0 {
+		t.Fatalf("ScreenShake did not decay to (0, 0): (%v, %v)", ox2, oy2)
+	}
+
+	shZero := ScreenShake{Intensity: 0}
+	shZero.Add(1.0)
+	if ox, oy := shZero.Update(0.016); ox != 0 || oy != 0 {
+		t.Fatalf("zero-intensity ScreenShake returned (%v, %v), want (0, 0)", ox, oy)
+	}
+}
+
+func TestZapVisualsStrikeAndScorchLifecycle(t *testing.T) {
+	var zv ZapVisuals
+	zv.AddStrike(250, 320)
+	if !zv.bolts[0].active || !zv.scorches[0].active {
+		t.Fatal("AddStrike did not activate bolt and scorch")
+	}
+	zv.Update(0.35)
+	if zv.bolts[0].active {
+		t.Fatal("bolt should expire after 0.35s")
+	}
+	if !zv.scorches[0].active {
+		t.Fatal("scorch mark should linger after bolt fades")
+	}
+	zv.Update(6.0)
+	if zv.scorches[0].active {
+		t.Fatal("scorch mark should expire after 6s")
+	}
+}
+
+func TestBlobExpressionsAndIdleBlink(t *testing.T) {
+	w := engine.NewWorld(800, 300, engine.NewRNG(5))
+	w.Tick = 100
+	a := &engine.Agent{ID: 7, Energy: 100}
+
+	if got := blobExpression(engine.ModuleNatural, w, a, 0, 0, 0); got != ExprNeutral {
+		t.Fatalf("calm agent expr = %v, want ExprNeutral", got)
+	}
+	if got := blobExpression(engine.ModuleNatural, w, a, 0.5, 0, 0); got != ExprHappy {
+		t.Fatalf("eating agent expr = %v, want ExprHappy", got)
+	}
+	a.WarnedUntil = 150
+	if got := blobExpression(engine.ModuleAltruism, w, a, 0, 0, 0); got != ExprPanic {
+		t.Fatalf("warned agent expr = %v, want ExprPanic", got)
+	}
+	a.WarnedUntil = 0
+	a.Strategy = 0
+	if got := blobExpression(engine.ModuleHawkDove, w, a, 0, 0, 0); got != ExprAngry {
+		t.Fatalf("hawk expr = %v, want ExprAngry", got)
+	}
+
+	blinks := 0
+	for frame := 0; frame < 210; frame++ {
+		if isBlinking(frame, 7) {
+			blinks++
+		}
+	}
+	if blinks != 5 {
+		t.Fatalf("blink count in 210-frame cycle = %d, want 5", blinks)
 	}
 }

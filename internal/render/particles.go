@@ -24,6 +24,7 @@ const (
 	ParticleSpark
 	ParticlePuff
 	ParticleDust
+	ParticleFootprint
 )
 
 type particle struct {
@@ -333,6 +334,16 @@ func (p *ParticlePool) emitDustMotes(w *engine.World, th *Theme) {
 			radius:  p.randRange(1.6, 2.3),
 			clr:     dustClr,
 			alpha:   0x98,
+		})
+		p.spawn(particle{
+			kind:   ParticleFootprint,
+			wx:     ag.X - ux*5,
+			wy:     ag.Y - uy*5,
+			wz:     0,
+			life:   0.60,
+			radius: 1.5,
+			clr:    th.Shadow,
+			alpha:  0x54,
 		})
 		emitted++
 	}
