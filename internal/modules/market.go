@@ -86,9 +86,17 @@ func (m *Market) Init(w *engine.World) {
 	m.resetDay()
 	buyers := engine.Int(p, "buyer_count", 55)
 	sellers := engine.Int(p, "seller_count", 55)
+	center := w.Bounds / 2
+	radius := engine.Float(p, "plaza_radius", 90)
+	westLo := 35.0
+	westHi := math.Max(55, center-radius-25)
+	eastLo := math.Min(w.Bounds-55, center+radius+25)
+	eastHi := math.Max(eastLo, w.Bounds-35)
+	yLo := math.Min(50, w.Bounds*0.25)
+	yHi := math.Max(yLo, w.Bounds-50)
 	for i := 0; i < buyers; i++ {
-		x := w.RNG.Range(40, w.Bounds-40)
-		y := w.RNG.Range(40, w.Bounds-40)
+		x := w.RNG.Range(westLo, westHi)
+		y := w.RNG.Range(yLo, yHi)
 		wtp := m.sample(w, "demand")
 		a := engine.Agent{
 			X: x, Y: y, HomeX: x, HomeY: y, Size: 1, Speed: 1, Sense: 150,
@@ -99,8 +107,8 @@ func (m *Market) Init(w *engine.World) {
 		w.Agents[idx].Lineage = w.Agents[idx].ID
 	}
 	for i := 0; i < sellers; i++ {
-		x := w.RNG.Range(40, w.Bounds-40)
-		y := w.RNG.Range(40, w.Bounds-40)
+		x := w.RNG.Range(eastLo, eastHi)
+		y := w.RNG.Range(yLo, yHi)
 		mc := m.sample(w, "supply")
 		a := engine.Agent{
 			X: x, Y: y, HomeX: x, HomeY: y, Size: 1, Speed: 1, Sense: 150,
@@ -161,24 +169,44 @@ func (m *Market) BeginDay(w *engine.World) {
 	w.RNG.Shuffle(len(sellers), func(i, j int) { sellers[i], sellers[j] = sellers[j], sellers[i] })
 	pairs := min(len(buyers), len(sellers))
 	radius := engine.Float(p, "plaza_radius", 90)
+	innerR := radius * 0.52
+	outerR := radius * 0.86
 	for i := 0; i < pairs; i++ {
+		ringR := outerR
+		if i%2 == 1 {
+			ringR = innerR
+		}
 		angle := 2 * math.Pi * float64(i) / float64(max(1, pairs))
-		x := center + math.Cos(angle)*radius*0.35
-		y := center + math.Sin(angle)*radius*0.35
+		px := center + math.Cos(angle)*ringR
+		py := center + math.Sin(angle)*ringR
 		bi, _ := w.Find(buyers[i])
 		si, _ := w.Find(sellers[i])
 		w.Agents[bi].Partner = sellers[i]
 		w.Agents[si].Partner = buyers[i]
-		w.Agents[bi].HomeX, w.Agents[bi].HomeY = x, y
-		w.Agents[si].HomeX, w.Agents[si].HomeY = x, y
+		w.Agents[bi].HomeX, w.Agents[bi].HomeY = clamp(px-9, 12, w.Bounds-12), clamp(py, 12, w.Bounds-12)
+		w.Agents[si].HomeX, w.Agents[si].HomeY = clamp(px+9, 12, w.Bounds-12), clamp(py, 12, w.Bounds-12)
 	}
 }
 
 func (m *Market) Step(w *engine.World) {
 	m.applyShock(w)
+	center := w.Bounds / 2
+	radius := engine.Float(m.params, "plaza_radius", 90)
 	for i := range w.Agents {
 		a := &w.Agents[i]
-		if !a.Alive || a.Traded {
+		if !a.Alive {
+			continue
+		}
+		if a.Traded {
+			targetX := clamp(center-radius*1.35, 30, w.Bounds-30)
+			if a.Kind != 0 {
+				targetX = clamp(center+radius*1.35, 30, w.Bounds-30)
+			}
+			targetY := clamp(a.HomeY, 30, w.Bounds-30)
+			if dist2(a.X, a.Y, targetX, targetY) > 16*16 {
+				Steer(a, targetX, targetY, 1.35)
+				Bound(a, w)
+			}
 			continue
 		}
 		if a.Partner == 0 {
@@ -197,7 +225,7 @@ func (m *Market) Step(w *engine.World) {
 			Bound(a, w)
 			continue
 		}
-		if Contact(a.X, a.Y, a.HomeX, a.HomeY, 28) && Contact(partner.X, partner.Y, partner.HomeX, partner.HomeY, 28) {
+		if Contact(a.X, a.Y, a.HomeX, a.HomeY, 20) && Contact(partner.X, partner.Y, partner.HomeX, partner.HomeY, 20) {
 			m.attempts++
 			m.execute(w, a, partner)
 			a.Traded = true
@@ -486,7 +514,13 @@ func (m *Market) Visual(w *engine.World, a *engine.Agent) engine.AgentVisual {
 }
 
 func (m *Market) Overlays(w *engine.World) []engine.Overlay {
-	return []engine.Overlay{{Kind: engine.OverlayPlaza, X: w.Bounds / 2, Y: w.Bounds / 2, Radius: engine.Float(m.params, "plaza_radius", 90), Color: engine.RoleYellow, Label: "Market plaza"}}
+	center := w.Bounds / 2
+	radius := engine.Float(m.params, "plaza_radius", 90)
+	return []engine.Overlay{
+		{Kind: engine.OverlayPlaza, X: center, Y: center, Radius: radius, Color: engine.RoleYellow, Label: "Market plaza"},
+		{Kind: engine.OverlayLabel, X: clamp(center-radius-58, 30, w.Bounds-30), Y: center, Color: engine.RolePrimary, Label: "Buyers"},
+		{Kind: engine.OverlayLabel, X: clamp(center+radius+58, 30, w.Bounds-30), Y: center, Color: engine.RoleSecondary, Label: "Sellers"},
+	}
 }
 
 func (m *Market) Story(w *engine.World) engine.StageStory {

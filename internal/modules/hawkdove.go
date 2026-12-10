@@ -64,8 +64,7 @@ func (m *HawkDove) Init(w *engine.World) {
 	share := engine.Float(p, "initial_hawk_share", 0.5)
 	energy := engine.Float(p, "starting_energy", 100)
 	for i := 0; i < n; i++ {
-		x := w.RNG.Range(40, w.Bounds-40)
-		y := w.RNG.Range(40, w.Bounds-40)
+		x, y := PerimeterPoint(w.Bounds, 22, i, n, w.RNG)
 		strategy := 1
 		if w.RNG.Float64() < share {
 			strategy = 0
@@ -98,10 +97,37 @@ func (m *HawkDove) BeginDay(w *engine.World) {
 		}
 	}
 	pairs := engine.Int(p, "food_pairs", 40)
+	inset := clamp(45, 20, w.Bounds*0.2)
+	lo := inset
+	hi := math.Max(lo, w.Bounds-inset)
 	for i := 0; i < pairs; i++ {
+		bestX := w.RNG.Range(lo, hi)
+		bestY := w.RNG.Range(lo, hi)
+		if len(w.Foods) > 0 {
+			bestMinD2 := -1.0
+			for k := 0; k < 6; k++ {
+				cx := bestX
+				cy := bestY
+				if k > 0 {
+					cx = w.RNG.Range(lo, hi)
+					cy = w.RNG.Range(lo, hi)
+				}
+				minD2 := math.MaxFloat64
+				for j := range w.Foods {
+					d2 := dist2(cx, cy, w.Foods[j].X, w.Foods[j].Y)
+					if d2 < minD2 {
+						minD2 = d2
+					}
+				}
+				if minD2 > bestMinD2 {
+					bestMinD2 = minD2
+					bestX, bestY = cx, cy
+				}
+			}
+		}
 		w.AddFood(engine.FoodItem{
-			X:      w.RNG.Range(20, w.Bounds-20),
-			Y:      w.RNG.Range(20, w.Bounds-20),
+			X:      bestX,
+			Y:      bestY,
 			Amount: 2,
 			Kind:   engine.FoodPair,
 		})
@@ -176,7 +202,11 @@ func (m *HawkDove) Step(w *engine.World) {
 		}
 		fi, ok := m.claimPair(w, a, pos)
 		if !ok {
-			Wander(a, w.RNG, 1.4)
+			if a.Food >= 1 || w.DayProgress() > 0.78 {
+				Steer(a, a.HomeX, a.HomeY, 1.6)
+			} else {
+				Wander(a, w.RNG, 1.4)
+			}
 			Bound(a, w)
 			continue
 		}
@@ -185,6 +215,11 @@ func (m *HawkDove) Step(w *engine.World) {
 			a.ClaimFood = 0
 			continue
 		}
+		seatX := f.X - 7
+		if f.ClaimB == a.ID {
+			seatX = f.X + 7
+		}
+		seatX = clamp(seatX, 4, w.Bounds-4)
 		otherID := f.ClaimA
 		if otherID == a.ID {
 			otherID = f.ClaimB
@@ -197,7 +232,7 @@ func (m *HawkDove) Step(w *engine.World) {
 					m.resolve(w, a, o, f)
 					continue
 				}
-				Steer(a, f.X, f.Y, 1.8)
+				Steer(a, seatX, f.Y, 1.8)
 				Bound(a, w)
 				continue
 			}
@@ -229,7 +264,7 @@ func (m *HawkDove) Step(w *engine.World) {
 			a.ClaimFood = 0
 			continue
 		}
-		Steer(a, f.X, f.Y, 1.8)
+		Steer(a, seatX, f.Y, 1.8)
 		Bound(a, w)
 	}
 }
@@ -425,7 +460,20 @@ func (m *HawkDove) Visual(w *engine.World, a *engine.Agent) engine.AgentVisual {
 	return engine.AgentVisual{Role: engine.RoleSky, Alpha: 1}
 }
 
-func (m *HawkDove) Overlays(w *engine.World) []engine.Overlay { return nil }
+func (m *HawkDove) Overlays(w *engine.World) []engine.Overlay {
+	inset := clamp(45, 20, w.Bounds*0.2)
+	return []engine.Overlay{
+		{
+			Kind:  engine.OverlayRect,
+			X:     inset,
+			Y:     inset,
+			X2:    w.Bounds - inset,
+			Y2:    w.Bounds - inset,
+			Color: engine.RoleNeutral,
+			Label: "Contest field",
+		},
+	}
+}
 
 func (m *HawkDove) Story(w *engine.World) engine.StageStory {
 	loneWait := engine.Float(m.params, "lone_wait", 0.65)

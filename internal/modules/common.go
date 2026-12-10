@@ -30,6 +30,46 @@ func Contact(ax, ay, bx, by, radius float64) bool {
 	return dist2(ax, ay, bx, by) <= radius*radius
 }
 
+// PerimeterPoint distributes total agents evenly along the four edges of the
+// arena at margin inset from the border, with small seeded jitter.
+func PerimeterPoint(bounds, inset float64, idx, total int, rng *engine.RNG) (float64, float64) {
+	if bounds <= 16 {
+		return bounds / 2, bounds / 2
+	}
+	inset = clamp(inset, 8, bounds*0.25)
+	if total <= 0 {
+		total = 1
+	}
+	span := math.Max(1, bounds-2*inset)
+	pos := ((float64(idx) + 0.5) / float64(total)) * 4.0
+	if rng != nil {
+		pos += rng.Range(-0.15, 0.15) / float64(max(1, total/4))
+	}
+	pos = math.Mod(pos+4.0, 4.0)
+	side := int(pos)
+	frac := pos - float64(side)
+	jitter := 0.0
+	if rng != nil {
+		jitter = rng.Range(-4, 4)
+	}
+	var x, y float64
+	switch side {
+	case 0: // top
+		x = inset + frac*span
+		y = inset + jitter
+	case 1: // right
+		x = bounds - inset + jitter
+		y = inset + frac*span
+	case 2: // bottom
+		x = bounds - inset - frac*span
+		y = bounds - inset + jitter
+	default: // left
+		x = inset + jitter
+		y = bounds - inset - frac*span
+	}
+	return clamp(x, 4, bounds-4), clamp(y, 4, bounds-4)
+}
+
 // Bound clamps an agent into the world and reflects its velocity.
 func Bound(a *engine.Agent, w *engine.World) {
 	if a.X < 0 {

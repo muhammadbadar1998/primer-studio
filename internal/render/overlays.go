@@ -29,7 +29,7 @@ func DrawOverlays(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, overlays 
 			sx1, sy1 := cam.WorldToScreen(o.X2, o.Y2)
 			vector.StrokeLine(dst, float32(sx0), float32(sy0), float32(sx1), float32(sy1), 2, WithAlpha(clr, 0xC0), true)
 		case engine.OverlayRect:
-			drawWorldRect(dst, th, cam, o, WithAlpha(clr, 0x1C), WithAlpha(clr, 0xB0), 1.5)
+			drawWorldRect(dst, th, cam, o, WithAlpha(clr, 0x0C), WithAlpha(clr, 0x70), 1.3)
 			if o.Label != "" {
 				sx, sy := cam.WorldToScreen(o.X, o.Y)
 				txt.Draw(dst, o.Label, sx+4, sy+4, 11, clr, true, false)

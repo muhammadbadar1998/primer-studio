@@ -468,9 +468,31 @@ func (m *Epidemic) Visual(w *engine.World, a *engine.Agent) engine.AgentVisual {
 }
 
 func (m *Epidemic) Overlays(w *engine.World) []engine.Overlay {
+	active := make([]int, len(m.centers))
+	quarantined := 0
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		if !a.Alive {
+			continue
+		}
+		if a.Quarantined {
+			quarantined++
+			continue
+		}
+		if (a.InfectionState == StateE || a.InfectionState == StateI) && a.Community >= 0 && a.Community < len(active) {
+			active[a.Community]++
+		}
+	}
 	out := make([]engine.Overlay, 0, len(m.centers)*2+1)
-	for _, c := range m.centers {
-		out = append(out, engine.Overlay{Kind: engine.OverlayCircle, X: c[0], Y: c[1], Radius: w.Bounds * 0.12, Color: engine.RoleNeutral, Label: "Community"})
+	for idx, c := range m.centers {
+		letter := string(rune('A' + idx))
+		label := fmt.Sprintf("Community %s · clear", letter)
+		clr := engine.RoleNeutral
+		if active[idx] > 0 {
+			label = fmt.Sprintf("Community %s · %d active", letter, active[idx])
+			clr = engine.RoleAlert
+		}
+		out = append(out, engine.Overlay{Kind: engine.OverlayCircle, X: c[0], Y: c[1], Radius: w.Bounds * 0.12, Color: clr, Label: label})
 	}
 	for i := 0; i+1 < len(m.centers); i++ {
 		out = append(out, engine.Overlay{Kind: engine.OverlayBridge, X: m.centers[i][0], Y: m.centers[i][1], X2: m.centers[i+1][0], Y2: m.centers[i+1][1], Color: engine.RoleNeutral})
@@ -479,7 +501,7 @@ func (m *Epidemic) Overlays(w *engine.World) []engine.Overlay {
 		out = append(out, engine.Overlay{Kind: engine.OverlayBridge, X: m.centers[len(m.centers)-1][0], Y: m.centers[len(m.centers)-1][1], X2: m.centers[0][0], Y2: m.centers[0][1], Color: engine.RoleNeutral})
 	}
 	if engine.Bool(m.params, "quarantine", false) {
-		out = append(out, engine.Overlay{Kind: engine.OverlayQuarantine, X: w.Bounds - 95, Y: 15, X2: w.Bounds - 15, Y2: 95, Color: engine.RoleAlert, Label: "Quarantine"})
+		out = append(out, engine.Overlay{Kind: engine.OverlayQuarantine, X: w.Bounds - 95, Y: 15, X2: w.Bounds - 15, Y2: 95, Color: engine.RoleAlert, Label: fmt.Sprintf("Quarantine · %d", quarantined)})
 	}
 	return out
 }
