@@ -21,6 +21,12 @@ func (a *App) drawModals(dst *ebiten.Image) {
 	}
 	x := (lay.W - cardW) / 2
 	y := (lay.H - cardH) / 2
+	cardRect := image.Rect(int(x), int(y), int(x+cardW), int(y+cardH))
+	if a.tk.in.JustDown && !rectContains(cardRect, a.tk.in.MX, a.tk.in.MY) {
+		a.modal = modalNone
+		a.tk.consumeClick()
+		return
+	}
 	render.FillRoundRect(dst, float32(x), float32(y), float32(cardW), float32(cardH), 10, a.th.Panel)
 	render.StrokeRoundRect(dst, float32(x), float32(y), float32(cardW), float32(cardH), 10, 1, a.th.Border)
 
@@ -50,12 +56,12 @@ func (a *App) drawModals(dst *ebiten.Image) {
 			a.modal = modalNone
 		}
 		confirm := image.Rect(int(x+cardW)-120, int(y+cardH)-38, int(x+cardW)-20, int(y+cardH)-14)
-		if a.tk.button(dst, "modal-confirm", confirm, "Branch", buttonAccent) {
+		if a.tk.button(dst, "modal-confirm", confirm, "Branch", buttonAccent) || a.tk.in.Just(ebiten.KeyEnter) {
 			a.branchAt(a.branchDay)
 		}
 	} else {
 		closeRect := image.Rect(int(x+cardW)-110, int(y+cardH)-38, int(x+cardW)-20, int(y+cardH)-14)
-		if a.tk.button(dst, "modal-close", closeRect, "Close", buttonNormal) {
+		if a.tk.button(dst, "modal-close", closeRect, "Close", buttonNormal) || a.tk.in.Just(ebiten.KeyEnter) {
 			a.modal = modalNone
 		}
 	}

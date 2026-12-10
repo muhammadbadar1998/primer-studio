@@ -44,10 +44,15 @@ func (a *App) drawInspector(dst *ebiten.Image) {
 	if a.tk.button(dst, "insp-close", closeRect, "x", buttonGhost) {
 		a.inspectorOpen = false
 	}
-	followRect := image.Rect(rect.Min.X+10, rect.Min.Y+32, rect.Min.X+150, rect.Min.Y+54)
+	followRect := image.Rect(rect.Min.X+10, rect.Min.Y+32, rect.Min.X+138, rect.Min.Y+54)
 	value, changed := a.tk.checkbox(dst, "insp-follow", followRect, "Follow camera", s.follow)
 	if changed {
 		s.follow = value
+	}
+	senseRect := image.Rect(rect.Min.X+146, rect.Min.Y+32, rect.Max.X-10, rect.Min.Y+54)
+	senseVal, senseChanged := a.tk.checkbox(dst, "insp-sense", senseRect, "Sense ring", a.showSense)
+	if senseChanged {
+		a.showSense = senseVal
 	}
 
 	y := float64(rect.Min.Y) + 60
@@ -61,8 +66,9 @@ func (a *App) drawInspector(dst *ebiten.Image) {
 			break
 		}
 		a.tk.txt.Draw(dst, field.Label, float64(rect.Min.X)+12, y, 10, a.th.Muted, false, false)
-		vw, _ := a.tk.txt.Measure(field.Value, 10, false, true)
-		a.tk.txt.Draw(dst, a.tk.txt.Truncate(field.Value, rowW-90, 10, false, true), float64(rect.Max.X)-12-vw, y, 10, a.th.Text, false, true)
+		val := a.tk.txt.Truncate(field.Value, rowW-96, 10, false, true)
+		vw, _ := a.tk.txt.Measure(val, 10, false, true)
+		a.tk.txt.Draw(dst, val, float64(rect.Max.X)-12-vw, y, 10, a.th.Text, false, true)
 		y += 18
 	}
 	if len(info.Log) > 0 {

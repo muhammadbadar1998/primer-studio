@@ -10,13 +10,32 @@ import (
 	"github.com/muhammadbadar1998/primer-studio/internal/render"
 )
 
+type rightPacker struct {
+	right int
+	y     int
+	h     int
+	gap   int
+}
+
+func (p *rightPacker) next(w int) image.Rectangle {
+	r := image.Rect(p.right-w, p.y, p.right, p.y+p.h)
+	p.right -= w + p.gap
+	return r
+}
+
 func (a *App) drawTopBar(dst *ebiten.Image) {
 	lay := a.lastLayout
 	render.FillRoundRect(dst, 0, 0, float32(lay.W), topBarHeight, 0, a.th.Panel)
 	render.StrokeLine(dst, 0, topBarHeight-0.5, float32(lay.W), topBarHeight-0.5, 1, a.th.Border, false)
 
 	render.FillRoundRect(dst, 14, 16, 6, 22, 2, a.th.Accent)
-	a.tk.txt.Draw(dst, "PRIMER STUDIO", 28, 18, 16, a.th.Text, true, false)
+	brand := "PRIMER STUDIO"
+	if lay.W < 1280 {
+		brand = "PRIMER"
+	}
+	a.tk.txt.Draw(dst, brand, 28, 18, 16, a.th.Text, true, false)
+	brandW, _ := a.tk.txt.Measure(brand, 16, true, false)
+	brandRight := 28 + int(brandW)
 
 	infos := modules.AllInfos()
 	names := make([]string, len(infos))
@@ -29,11 +48,23 @@ func (a *App) drawTopBar(dst *ebiten.Image) {
 		}
 	}
 
-	right := int(lay.W) - 14
-	buttonY := 13
-	buttonH := 28
+	const buttonY = 13
+	const buttonH = 28
+	pack := rightPacker{right: int(lay.W) - 12, y: buttonY, h: buttonH, gap: 6}
 
-	splitRect := image.Rect(right-48, buttonY, right, buttonY+buttonH)
+	themeLabel := "Light"
+	if !a.th.Dark {
+		themeLabel = "Dark"
+	}
+	themeRect := pack.next(48)
+	if a.tk.button(dst, "theme", themeRect, themeLabel, buttonNormal) {
+		a.toggleTheme()
+	}
+	if a.tk.hover(themeRect) {
+		a.tk.noteTooltip("Switch between Dark and Light themes (T).")
+	}
+
+	splitRect := pack.next(38)
 	splitStyle := buttonNormal
 	if a.split {
 		splitStyle = buttonAccent
@@ -44,28 +75,26 @@ func (a *App) drawTopBar(dst *ebiten.Image) {
 	if a.tk.hover(splitRect) {
 		a.tk.noteTooltip("Split into A and B sides with the same seed to compare rules.")
 	}
-	right -= 54
 
-	if lay.W >= 1500 {
-		fitRect := image.Rect(right-40, buttonY, right, buttonY+buttonH)
+	if lay.W >= 1220 {
+		fitRect := pack.next(34)
 		if a.tk.button(dst, "fit", fitRect, "Fit", buttonNormal) {
 			a.fitActive()
 		}
 		if a.tk.hover(fitRect) {
-			a.tk.noteTooltip("Fit the active side's board to its stage.")
+			a.tk.noteTooltip("Fit the active side's board to its stage (F).")
 		}
-		right -= 46
 	}
 
-	randRect := image.Rect(right-36, buttonY, right, buttonY+buttonH)
+	randRect := pack.next(38)
 	if a.tk.button(dst, "rand", randRect, "Rnd", buttonNormal) {
 		a.randomizeSeed()
 	}
 	if a.tk.hover(randRect) {
 		a.tk.noteTooltip("Draw a new random seed and restart the run.")
 	}
-	right -= 42
-	seedRect := image.Rect(right-82, buttonY, right, buttonY+buttonH)
+
+	seedRect := pack.next(72)
 	value, changed, submitted := a.tk.textField(dst, "seed", seedRect, a.seedText, 10)
 	if changed {
 		a.seedText = value
@@ -77,107 +106,104 @@ func (a *App) drawTopBar(dst *ebiten.Image) {
 			a.toast("Seed must be an integer", true)
 		}
 	}
-	seedLabel := "seed"
-	sw, _ := a.tk.txt.Measure(seedLabel, 10, false, false)
-	a.tk.txt.Draw(dst, seedLabel, float64(seedRect.Min.X)-sw-6, float64(buttonY)+9, 10, a.th.Muted, false, false)
-	right -= 112
+	if a.tk.hover(seedRect) {
+		a.tk.noteTooltip("Simulation RNG seed; press Enter to apply and restart.")
+	}
+	if lay.W >= 1240 {
+		seedLabel := "seed"
+		sw, _ := a.tk.txt.Measure(seedLabel, 10, false, false)
+		a.tk.txt.Draw(dst, seedLabel, float64(seedRect.Min.X)-sw-5, float64(buttonY)+9, 10, a.th.Muted, false, false)
+		pack.right -= int(sw) + 6
+	}
 
 	if a.turbo != nil && a.turbo.Running() {
-		cancelRect := image.Rect(right-62, buttonY, right, buttonY+buttonH)
+		cancelRect := pack.next(58)
 		if a.tk.button(dst, "turbo-cancel", cancelRect, "Cancel", buttonDanger) {
 			a.cancelTurbo()
 			a.toast("Turbo cancelled", false)
 		}
-		label := "Turbo running"
+		label := "Turbo"
 		lw, _ := a.tk.txt.Measure(label, 10, true, false)
-		a.tk.txt.Draw(dst, label, float64(cancelRect.Min.X)-lw-8, float64(buttonY)+9, 10, a.th.Role(engine.RoleSecondary), true, false)
-		right -= 140
+		a.tk.txt.Draw(dst, label, float64(cancelRect.Min.X)-lw-6, float64(buttonY)+9, 10, a.th.Role(engine.RoleSecondary), true, false)
+		pack.right -= int(lw) + 10
 	} else {
-		turboRect := image.Rect(right-62, buttonY, right, buttonY+buttonH)
+		turboRect := pack.next(52)
 		if a.tk.button(dst, "turbo", turboRect, "Turbo", buttonNormal) {
 			a.startTurbo(a.turboTarget())
 		}
 		if a.tk.hover(turboRect) {
 			a.tk.noteTooltip("Fast-forward whole days in the background; the UI stays responsive.")
 		}
-		right -= 68
 		targets := []string{"50d", "100d", "200d", "500d"}
 		idx := a.turboTargetIndex()
-		dropRect := image.Rect(right-66, buttonY, right, buttonY+buttonH)
+		dropRect := pack.next(54)
 		newIdx, changed := a.tk.dropdown(dst, "turbo-target", dropRect, targets, idx)
 		if changed {
 			a.setTurboTargetIndex(newIdx)
 		}
-		right -= 72
 	}
 
 	speeds := []string{"½x", "1x", "2x", "5x", "20x"}
 	speedVals := []float64{0.5, 1, 2, 5, 20}
-	speedIdx := 0
+	speedIdx := 1
 	for i, v := range speedVals {
 		if v == a.speed {
 			speedIdx = i
 		}
 	}
-	speedRect := image.Rect(right-190, buttonY, right, buttonY+buttonH)
+	speedRect := pack.next(168)
 	if newIdx := a.tk.segmented(dst, "speed", speedRect, speeds, speedIdx); newIdx != speedIdx {
 		a.setSpeed(speedVals[newIdx])
 	}
-	right -= 196
 
-	resetRect := image.Rect(right-50, buttonY, right, buttonY+buttonH)
+	resetRect := pack.next(46)
 	if a.tk.button(dst, "reset", resetRect, "Reset", buttonNormal) {
 		a.resetActive()
 	}
-	right -= 56
-	dayRect := image.Rect(right-42, buttonY, right, buttonY+buttonH)
+	dayRect := pack.next(36)
 	if a.tk.button(dst, "step-day", dayRect, "Day", buttonNormal) {
 		a.stepDay()
 	}
-	right -= 48
-	tickRect := image.Rect(right-42, buttonY, right, buttonY+buttonH)
+	tickRect := pack.next(38)
 	if a.tk.button(dst, "step-tick", tickRect, "Tick", buttonNormal) {
 		a.stepTick()
 	}
-	right -= 48
 	playLabel := "Play"
 	playStyle := buttonAccent
 	if a.playing {
 		playLabel = "Pause"
 		playStyle = buttonNormal
 	}
-	playRect := image.Rect(right-56, buttonY, right, buttonY+buttonH)
+	playRect := pack.next(52)
 	if a.tk.button(dst, "play", playRect, playLabel, playStyle) {
 		a.playing = !a.playing
 		if !a.playing {
 			a.cancelTurbo()
 		}
 	}
-	right -= 62
 
 	if a.split {
-		selRect := image.Rect(right-64, buttonY, right, buttonY+buttonH)
+		selRect := pack.next(54)
 		if idx := a.tk.segmented(dst, "ab-side", selRect, []string{"A", "B"}, a.active); idx != a.active {
-			a.active = idx
-			a.inspectorOpen = false
+			a.setActiveSide(idx)
 		}
-		right -= 70
 	}
 
-	moduleW := right - 164
+	moduleLeft := brandRight + 10
+	moduleMaxRight := pack.right - 2
+	moduleW := moduleMaxRight - moduleLeft
 	if moduleW > 190 {
 		moduleW = 190
 	}
-	if moduleW < 120 {
-		moduleW = 120
-	}
-	moduleRect := image.Rect(164, buttonY, 164+moduleW, buttonY+buttonH)
-	newCurrent, changed := a.tk.dropdown(dst, "module", moduleRect, names, current)
-	if changed && newCurrent != current {
-		a.setModule(infos[newCurrent].ID)
-	}
-	if a.tk.hover(moduleRect) {
-		a.tk.noteTooltip(infos[current].Name + ": " + infos[current].Description)
+	if moduleW >= 60 {
+		moduleRect := image.Rect(moduleLeft, buttonY, moduleLeft+moduleW, buttonY+buttonH)
+		newCurrent, changed := a.tk.dropdown(dst, "module", moduleRect, names, current)
+		if changed && newCurrent != current {
+			a.setModule(infos[newCurrent].ID)
+		}
+		if a.tk.hover(moduleRect) {
+			a.tk.noteTooltip(infos[current].Name + ": " + infos[current].Description)
+		}
 	}
 }
 

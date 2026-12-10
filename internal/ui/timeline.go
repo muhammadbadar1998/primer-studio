@@ -32,7 +32,13 @@ func (a *App) drawTimeline(dst *ebiten.Image) {
 			s.scrubbed = -1
 		}
 		right -= 98
-		a.tk.txt.Draw(dst, fmt.Sprintf("Viewing day %d snapshot", s.scrubbed), float64(right)-160, float64(r.Min.Y)+8, 10, a.th.Role(engine.RoleSecondary), false, false)
+		status := fmt.Sprintf("Viewing day %d snapshot", s.scrubbed)
+		sw, _ := a.tk.txt.Measure(status, 10, false, false)
+		sx := float64(right) - sw - 6
+		minX := float64(r.Min.X) + 84
+		if sx >= minX {
+			a.tk.txt.Draw(dst, status, sx, float64(r.Min.Y)+8, 10, a.th.Role(engine.RoleSecondary), false, false)
+		}
 	} else {
 		hint := "Click a completed day to inspect; branch to fork history"
 		hw, _ := a.tk.txt.Measure(hint, 9, false, false)
@@ -113,16 +119,29 @@ func (a *App) drawTimeline(dst *ebiten.Image) {
 		render.FillCircle(dst, float32(px), float32(trackY), 5, playClr, true)
 		render.StrokeCircle(dst, float32(px), float32(trackY), 5, 1, a.th.Panel, true)
 
-		if a.tk.hover(lane) && a.in.MY >= trackY-11 && a.in.MY <= trackY+11 {
+		laneID := fmt.Sprintf("tl-lane-%d", i)
+		onLane := a.tk.hover(lane) && a.in.MY >= trackY-11 && a.in.MY <= trackY+11
+		if onLane {
 			if day, ok := chartmath.TimelineDay(a.in.MX, minDay, maxDay, trackLeft, trackW); ok {
 				hoverSide = i
 				hoverDay = day
 			}
-			if a.in.JustUp && a.tk.active == "" && !a.tk.menuBlocking() && a.modal == modalNone {
+			if a.in.JustDown && a.tk.active == "" && !a.tk.menuBlocking() && a.modal == modalNone {
+				a.tk.active = laneID
+			}
+		}
+		if a.tk.active == laneID {
+			if a.in.Down || a.in.JustDown {
 				if day, ok := chartmath.TimelineDay(a.in.MX, minDay, maxDay, trackLeft, trackW); ok {
+					hoverSide = i
+					hoverDay = day
 					a.setActiveSide(i)
 					a.scrubTo(i, day)
 				}
+			}
+			if a.in.JustUp || !a.in.Down {
+				a.tk.active = ""
+				a.tk.consumeClick()
 			}
 		}
 	}

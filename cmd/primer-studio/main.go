@@ -25,7 +25,7 @@ func main() {
 }
 
 func initialWindowSize() (int, int) {
-	width, height := 1200, 740
+	width, height := 1440, 900
 	if monitor := ebiten.Monitor(); monitor != nil {
 		if mw, mh := monitor.Size(); mw > 0 && mh > 0 {
 			scale := monitor.DeviceScaleFactor()

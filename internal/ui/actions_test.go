@@ -7,6 +7,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/muhammadbadar1998/primer-studio/internal/engine"
 	"github.com/muhammadbadar1998/primer-studio/internal/modules"
+	"github.com/muhammadbadar1998/primer-studio/internal/render"
 	"github.com/muhammadbadar1998/primer-studio/internal/storage"
 )
 
@@ -143,8 +144,8 @@ func TestNewAppDefaults(t *testing.T) {
 	if cfg.Seed != 42 || cfg.TicksPerDay != 300 {
 		t.Fatalf("initial config = seed %d, ticks %d", cfg.Seed, cfg.TicksPerDay)
 	}
-	if a.seedText != "42" || !a.playing || a.speed != 0.5 || a.analyticsOpen {
-		t.Fatalf("unexpected initial UI state: seed=%q playing=%v speed=%g analytics=%v", a.seedText, a.playing, a.speed, a.analyticsOpen)
+	if a.seedText != "42" || !a.playing || a.speed != 1 || a.analyticsOpen || a.analyticsTab != tabPopulation {
+		t.Fatalf("unexpected initial UI state: seed=%q playing=%v speed=%g analytics=%v tab=%q", a.seedText, a.playing, a.speed, a.analyticsOpen, a.analyticsTab)
 	}
 	if w, h := a.Layout(800, 600); w != 1100 || h != 700 {
 		t.Fatalf("Layout(800,600) = %dx%d, want 1100x700", w, h)
@@ -179,9 +180,49 @@ func TestLayoutInvariants(t *testing.T) {
 	if lay.Analytics.Max.Y > 960-9 {
 		t.Fatalf("analytics extends past screen: %v", lay.Analytics)
 	}
+	if lay.ChartsButton.Dx() != 0 {
+		t.Fatalf("ChartsButton should be empty when analytics is open: %v", lay.ChartsButton)
+	}
 	if !rectContains(lay.Stage, float64(lay.Inspector.Min.X), float64(lay.Inspector.Min.Y)) ||
 		!rectContains(lay.Stage, float64(lay.Inspector.Max.X-1), float64(lay.Inspector.Max.Y-1)) {
 		t.Fatalf("inspector %v outside stage %v", lay.Inspector, lay.Stage)
+	}
+
+	collapsed := computeLayout(1600, 960, false, false, false, false, false)
+	if collapsed.ChartsButton.Empty() {
+		t.Fatal("ChartsButton must be non-empty when analytics is closed")
+	}
+	cx := float64(collapsed.ChartsButton.Min.X + collapsed.ChartsButton.Dx()/2)
+	cy := float64(collapsed.ChartsButton.Min.Y + collapsed.ChartsButton.Dy()/2)
+	if !collapsed.overUI(cx, cy) {
+		t.Fatalf("overUI must include collapsed ChartsButton %v", collapsed.ChartsButton)
+	}
+}
+
+func TestToggleThemeAndSupplyShock(t *testing.T) {
+	a := &App{th: render.DarkTheme()}
+	a.toggleTheme()
+	if a.th.Dark {
+		t.Fatal("toggleTheme did not switch dark to light")
+	}
+	a.toggleTheme()
+	if !a.th.Dark {
+		t.Fatal("toggleTheme did not switch light to dark")
+	}
+
+	a.sides[0] = &side{eng: testEngine(t, engine.ModuleNatural, 1), label: "A", scrubbed: -1}
+	if a.triggerSupplyShock() {
+		t.Fatal("expected triggerSupplyShock to fail on non-market module")
+	}
+
+	a.sides[0] = &side{eng: testEngine(t, engine.ModuleMarket, 1), label: "A", scrubbed: 0}
+	if a.triggerSupplyShock() {
+		t.Fatal("expected triggerSupplyShock to be blocked while scrubbed")
+	}
+
+	a.sides[0].scrubbed = -1
+	if !a.triggerSupplyShock() {
+		t.Fatal("expected triggerSupplyShock to succeed on live market module")
 	}
 }
 

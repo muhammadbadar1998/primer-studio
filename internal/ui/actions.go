@@ -9,6 +9,7 @@ import (
 	"github.com/muhammadbadar1998/primer-studio/internal/engine"
 	"github.com/muhammadbadar1998/primer-studio/internal/modules"
 	"github.com/muhammadbadar1998/primer-studio/internal/presets"
+	"github.com/muhammadbadar1998/primer-studio/internal/render"
 	"github.com/muhammadbadar1998/primer-studio/internal/storage"
 )
 
@@ -51,7 +52,7 @@ func (a *App) loadPreset(p presets.Preset) {
 	}
 	a.active = 0
 	a.playing = true
-	a.speed = 0.5
+	a.speed = 1
 	a.analyticsTab = tabPopulation
 	a.inspectorOpen = false
 	a.modal = modalNone
@@ -82,8 +83,36 @@ func (a *App) setModule(id engine.ModuleID) {
 		return
 	}
 	a.replaceSide(a.active, eng, a.activeSide().label)
+	if a.tk != nil && a.tk.scrolls != nil {
+		a.tk.scrolls["sidebar"] = 0
+	}
 	a.playing = false
 	a.toast("Module: "+m.Info().Name, false)
+}
+
+func (a *App) toggleTheme() {
+	if a.th == nil {
+		a.th = render.DarkTheme()
+		return
+	}
+	a.th = a.th.Toggle()
+}
+
+func (a *App) triggerSupplyShock() bool {
+	s := a.activeSide()
+	if s == nil {
+		return false
+	}
+	if s.scrubbed >= 0 {
+		a.toast("Resume live before triggering an intervention", true)
+		return false
+	}
+	if !s.eng.Intervene("supply_shock") {
+		a.toast("Supply shock is not supported by this module", true)
+		return false
+	}
+	a.toast("Supply shock triggered", false)
+	return true
 }
 
 func (a *App) setSplit(on bool) {
@@ -372,7 +401,7 @@ func (a *App) applyScenario(sc storage.Scenario) error {
 	}
 	a.active = 0
 	a.playing = true
-	a.speed = 0.5
+	a.speed = 1
 	a.analyticsTab = tabPopulation
 	a.inspectorOpen = false
 	a.seedText = strconv.FormatInt(sc.Seed, 10)

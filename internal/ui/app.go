@@ -143,12 +143,12 @@ func NewApp() *App {
 		fonts:             fonts,
 		txt:               render.NewText(fonts),
 		th:                render.DarkTheme(),
-		speed:             0.5,
+		speed:             1,
 		turboTargetDays:   100,
 		playing:           true,
 		fpsShown:          60,
 		analyticsOpen:     false,
-		analyticsTab:      "Population",
+		analyticsTab:      tabPopulation,
 		scatterX:          "speed",
 		scatterY:          "size",
 		configName:        "natural-run",
@@ -361,13 +361,17 @@ func (a *App) Update() error {
 
 func (a *App) handleShortcuts(in Input) {
 	just := in.Just
+	if a.modal != modalNone {
+		if just(ebiten.KeyEscape) {
+			a.modal = modalNone
+		}
+		return
+	}
 	switch {
 	case just(ebiten.KeySpace):
-		if a.modal == modalNone {
-			a.playing = !a.playing
-			if a.turbo != nil && !a.playing {
-				a.cancelTurbo()
-			}
+		a.playing = !a.playing
+		if a.turbo != nil && !a.playing {
+			a.cancelTurbo()
 		}
 	case just(ebiten.KeyPeriod):
 		a.stepTick()
@@ -381,15 +385,18 @@ func (a *App) handleShortcuts(in Input) {
 		a.analyticsOpen = !a.analyticsOpen
 	case just(ebiten.KeyI):
 		a.inspectorOpen = !a.inspectorOpen
+	case just(ebiten.KeyT):
+		a.toggleTheme()
 	case just(ebiten.KeyF3):
 		a.debugHUD = !a.debugHUD
 	case just(ebiten.KeyEscape):
-		if a.modal != modalNone {
-			a.modal = modalNone
-			return
-		}
 		if a.tk.menuID != "" {
 			a.tk.menuID = ""
+			a.tk.menuRect = image.Rectangle{}
+			return
+		}
+		if a.inspectorOpen {
+			a.inspectorOpen = false
 		}
 	}
 }

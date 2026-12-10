@@ -47,8 +47,7 @@ var scatterTraits = []struct {
 func (a *App) drawAnalytics(dst *ebiten.Image) {
 	lay := a.lastLayout
 	if !a.analyticsOpen {
-		openRect := image.Rect(lay.Stage.Max.X-96, lay.Stage.Max.Y-30, lay.Stage.Max.X-10, lay.Stage.Max.Y-8)
-		if a.tk.button(dst, "an-open", openRect, "Charts", buttonNormal) {
+		if a.tk.button(dst, "an-open", lay.ChartsButton, "Charts", buttonNormal) {
 			a.analyticsOpen = true
 		}
 		return
