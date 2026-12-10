@@ -143,3 +143,24 @@ func TestAltruismDeterministic(t *testing.T) {
 		t.Fatal("altruism diverged for equal seeds")
 	}
 }
+
+func TestAltruismPedigreeSurvivesDeadAgentCompaction(t *testing.T) {
+	w := engine.NewWorld(400, 100, engine.NewRNG(4))
+	m := NewAltruism()
+	pIdx := w.AddAgent(engine.Agent{Kind: 0, X: 100, Y: 100})
+	parentID := w.Agents[pIdx].ID
+	c1Idx := w.AddAgent(engine.Agent{Kind: 0, ParentID: parentID, X: 105, Y: 100})
+	c2Idx := w.AddAgent(engine.Agent{Kind: 0, ParentID: parentID, X: 110, Y: 100})
+	c1ID, c2ID := w.Agents[c1Idx].ID, w.Agents[c2Idx].ID
+	m.rebuildParents(w)
+
+	// Kill and compact parent; pedigree for siblings must remain 0.5.
+	w.Agents[pIdx].Alive = false
+	if removed := w.CompactDeadAgents(); removed != 1 {
+		t.Fatalf("removed = %d, want 1", removed)
+	}
+	m.rebuildParents(w)
+	if got := m.relatedness(c1ID, c2ID); math.Abs(got-0.5) > 1e-12 {
+		t.Fatalf("sibling relatedness after parent compaction = %v, want 0.5", got)
+	}
+}

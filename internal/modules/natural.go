@@ -132,6 +132,7 @@ func (m *Natural) BeginDay(w *engine.World) {
 			ResetDaily(&w.Agents[i], w.Day)
 		}
 	}
+	w.ClearFood()
 	m.spawnFood(w)
 }
 

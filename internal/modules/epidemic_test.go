@@ -144,3 +144,17 @@ func TestEpidemicDeterministic(t *testing.T) {
 		t.Fatal("epidemic diverged for equal seeds")
 	}
 }
+
+func TestEpidemicDeathCountSurvivesCompaction(t *testing.T) {
+	w := engine.NewWorld(600, 100, engine.NewRNG(5))
+	m := epidemicModule(t, engine.Params{"beta": 0.0, "cfr": 1.0})
+	w.AddAgent(engine.Agent{Alive: true, InfectionState: StateI, InfectedTick: 0, InfectiousUntil: 0, X: 100, Y: 100})
+	m.Step(w)
+	if removed := w.CompactDeadAgents(); removed != 1 {
+		t.Fatalf("removed = %d, want 1", removed)
+	}
+	tel := m.Telemetry(w)
+	if tel.Group("d") != 1 || tel.Epidemic.D != 1 {
+		t.Fatalf("dead count after compaction = group:%d epi:%d, want 1", tel.Group("d"), tel.Epidemic.D)
+	}
+}

@@ -58,6 +58,13 @@ func (t *Turbo) run(ctx context.Context) {
 				onDay(day)
 			}
 		}
+		if ctx.Err() == nil && t.engine.Day() < t.target {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Millisecond):
+			}
+		}
 	}
 }
 
