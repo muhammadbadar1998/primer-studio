@@ -44,55 +44,57 @@ func (a *App) drawStages(dst *ebiten.Image) {
 		render.StrokeRoundRect(dst, float32(stageRect.Min.X), float32(stageRect.Min.Y), float32(stageRect.Dx()), float32(stageRect.Dy()), 10, 1, a.th.Border)
 
 		info := s.eng.ModuleInfo()
-		stageLabel := string([]rune(s.label)[:1])
-		a.tk.txt.Draw(dst, stageLabel, float64(stageRect.Min.X)+10, float64(stageRect.Min.Y)+5, 11, a.th.Accent, true, false)
-		status := "LIVE"
-		statusClr := a.th.Role(engine.RoleTertiary)
-		if s.scrubbed >= 0 {
-			status = fmt.Sprintf("SNAPSHOT DAY %d", s.scrubbed)
-			statusClr = a.th.Role(engine.RoleSecondary)
-		}
-		sw, _ := a.tk.txt.Measure(status, 11, true, false)
-		statusX := float64(stageRect.Max.X) - 10 - sw
-		diagRect := image.Rect(int(statusX)-72, stageRect.Min.Y+2, int(statusX)-6, stageRect.Min.Y+22)
-		fxRect := image.Rect(diagRect.Min.X-38, stageRect.Min.Y+2, diagRect.Min.X-4, stageRect.Min.Y+22)
-		spotRect := image.Rect(fxRect.Min.X-48, stageRect.Min.Y+2, fxRect.Min.X-4, stageRect.Min.Y+22)
-		moduleMax := float64(spotRect.Min.X) - (float64(stageRect.Min.X) + 34) - 8
-		if moduleMax < 30 {
-			moduleMax = 30
-		}
-		a.tk.txt.Draw(dst, a.tk.txt.Truncate(info.Name, moduleMax, 11, false, false), float64(stageRect.Min.X)+34, float64(stageRect.Min.Y)+5, 11, a.th.Muted, false, false)
-		a.tk.txt.Draw(dst, status, statusX, float64(stageRect.Min.Y)+6, 11, statusClr, true, false)
-		spotStyle := buttonGhost
-		if s.spotlight {
-			spotStyle = buttonAccent
-		}
-		if a.tk.button(dst, fmt.Sprintf("stage-spot-%d", i), spotRect, "SPOT", spotStyle) {
-			a.toggleSpotlightSide(s)
-		}
-		if a.tk.hover(spotRect) {
-			a.tk.noteTooltip("Toggle Spotlight auto-zoom camera (S).")
-		}
-		fxStyle := buttonGhost
-		if a.showFX {
-			fxStyle = buttonAccent
-		}
-		if a.tk.button(dst, fmt.Sprintf("stage-fx-%d", i), fxRect, "FX", fxStyle) {
-			a.showFX = !a.showFX
-		}
-		if a.tk.hover(fxRect) {
-			a.tk.noteTooltip("Toggle interaction arcs & event cues (E).")
-		}
-		diagStyle := buttonGhost
-		if a.debugHUD {
-			diagStyle = buttonAccent
-		}
-		diagLabel := fmt.Sprintf("%.0f FPS", a.fpsShown)
-		if a.tk.button(dst, fmt.Sprintf("stage-diag-%d", i), diagRect, diagLabel, diagStyle) {
-			a.debugHUD = !a.debugHUD
-		}
-		if a.tk.hover(diagRect) {
-			a.tk.noteTooltip("Toggle the diagnostics overlay (F3).")
+		if !a.cinema {
+			stageLabel := string([]rune(s.label)[:1])
+			a.tk.txt.Draw(dst, stageLabel, float64(stageRect.Min.X)+10, float64(stageRect.Min.Y)+5, 11, a.th.Accent, true, false)
+			status := "LIVE"
+			statusClr := a.th.Role(engine.RoleTertiary)
+			if s.scrubbed >= 0 {
+				status = fmt.Sprintf("SNAPSHOT DAY %d", s.scrubbed)
+				statusClr = a.th.Role(engine.RoleSecondary)
+			}
+			sw, _ := a.tk.txt.Measure(status, 11, true, false)
+			statusX := float64(stageRect.Max.X) - 10 - sw
+			diagRect := image.Rect(int(statusX)-72, stageRect.Min.Y+2, int(statusX)-6, stageRect.Min.Y+22)
+			fxRect := image.Rect(diagRect.Min.X-38, stageRect.Min.Y+2, diagRect.Min.X-4, stageRect.Min.Y+22)
+			spotRect := image.Rect(fxRect.Min.X-48, stageRect.Min.Y+2, fxRect.Min.X-4, stageRect.Min.Y+22)
+			moduleMax := float64(spotRect.Min.X) - (float64(stageRect.Min.X) + 34) - 8
+			if moduleMax < 30 {
+				moduleMax = 30
+			}
+			a.tk.txt.Draw(dst, a.tk.txt.Truncate(info.Name, moduleMax, 11, false, false), float64(stageRect.Min.X)+34, float64(stageRect.Min.Y)+5, 11, a.th.Muted, false, false)
+			a.tk.txt.Draw(dst, status, statusX, float64(stageRect.Min.Y)+6, 11, statusClr, true, false)
+			spotStyle := buttonGhost
+			if s.spotlight {
+				spotStyle = buttonAccent
+			}
+			if a.tk.button(dst, fmt.Sprintf("stage-spot-%d", i), spotRect, "SPOT", spotStyle) {
+				a.toggleSpotlightSide(s)
+			}
+			if a.tk.hover(spotRect) {
+				a.tk.noteTooltip("Toggle Spotlight auto-zoom camera (S).")
+			}
+			fxStyle := buttonGhost
+			if a.showFX {
+				fxStyle = buttonAccent
+			}
+			if a.tk.button(dst, fmt.Sprintf("stage-fx-%d", i), fxRect, "FX", fxStyle) {
+				a.showFX = !a.showFX
+			}
+			if a.tk.hover(fxRect) {
+				a.tk.noteTooltip("Toggle interaction arcs & event cues (E).")
+			}
+			diagStyle := buttonGhost
+			if a.debugHUD {
+				diagStyle = buttonAccent
+			}
+			diagLabel := fmt.Sprintf("%.0f FPS", a.fpsShown)
+			if a.tk.button(dst, fmt.Sprintf("stage-diag-%d", i), diagRect, diagLabel, diagStyle) {
+				a.debugHUD = !a.debugHUD
+			}
+			if a.tk.hover(diagRect) {
+				a.tk.noteTooltip("Toggle the diagnostics overlay (F3).")
+			}
 		}
 		if i == a.active && lay.StageCount > 1 {
 			render.FillRoundRect(dst, float32(stageRect.Min.X)+2, float32(stageRect.Min.Y)+2, 3, float32(stageRect.Dy())-4, 2, a.th.Accent)
@@ -111,7 +113,9 @@ func (a *App) drawStages(dst *ebiten.Image) {
 
 		overlaysOpen := a.modal != modalNone || a.tk.menuBlocking() || a.tk.active != "" || a.tk.inputBlocked()
 		posX, posY := a.in.MX, a.in.MY
-		overStageCard := rectContains(s.hudRect, posX, posY) || rectContains(s.legendRect, posX, posY) || rectContains(s.toolbarRect, posX, posY)
+		overStageCard := rectContains(s.hudRect, posX, posY) || rectContains(s.legendRect, posX, posY) ||
+			rectContains(s.toolbarRect, posX, posY) || rectContains(s.matchupRect, posX, posY) ||
+			rectContains(s.betRect, posX, posY)
 		inBoard := rectContains(board, posX, posY) && !lay.overUI(posX, posY) && !overStageCard && !overlaysOpen
 		if !overlaysOpen && inBoard {
 			if a.in.JustDown {
@@ -204,6 +208,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 
 		schedule := s.eng.Schedule()
 		stats := stageStats{live: s.scrubbed < 0}
+		var factions []FactionSlice
 		a.viewWorld(s, func(w *engine.World, m engine.Module, h *engine.History) {
 			if !board.Empty() {
 				stageDst := dst.SubImage(board).(*ebiten.Image)
@@ -244,6 +249,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 				stats.hasStory = true
 			}
 			stats.banner = StoryBannerText(info.ID, s.presetID, w.Day, schedule, s.spotlight, w, s.spotlightID)
+			factions = MatchupFactions(info.ID, w)
 			if s.scrubbed >= 0 {
 				if tel, ok := h.TelemetryAt(s.scrubbed); ok {
 					stats.metrics = tel.Metrics
@@ -289,10 +295,37 @@ func (a *App) drawStages(dst *ebiten.Image) {
 		}
 
 		s.toolbarRect = a.drawToolToolbar(dst, stageRect, i)
-		hudRect := a.drawStageStats(dst, stageRect, s, stats, i)
+		var hudRect image.Rectangle
+		if a.cinema {
+			dayLabel := fmt.Sprintf("Day %d", stats.day)
+			dw, _ := a.tk.txt.Measure(dayLabel, 13, true, false)
+			cw := int(math.Ceil(dw)) + 20
+			hr := image.Rect(stageRect.Min.X+12, stageRect.Min.Y+10, stageRect.Min.X+12+cw, stageRect.Min.Y+36)
+			render.FillRoundRect(dst, float32(hr.Min.X), float32(hr.Min.Y), float32(hr.Dx()), float32(hr.Dy()), 8, render.WithAlpha(a.th.PanelAlt, 0xE2))
+			render.StrokeRoundRect(dst, float32(hr.Min.X), float32(hr.Min.Y), float32(hr.Dx()), float32(hr.Dy()), 8, 1, render.WithAlpha(a.th.Border, 0xC8))
+			a.tk.txt.Draw(dst, dayLabel, float64(hr.Min.X+10), float64(hr.Min.Y+5), 13, a.th.Text, true, false)
+			hudRect = hr
+			s.legendRect = image.Rectangle{}
+		} else {
+			hudRect = a.drawStageStats(dst, stageRect, s, stats, i)
+			s.legendRect = a.drawStageLegend(dst, stageRect, hudRect, stats, i)
+		}
 		s.hudRect = hudRect
-		s.legendRect = a.drawStageLegend(dst, stageRect, hudRect, stats, i)
-		a.drawStoryBanner(dst, stageRect, hudRect, lay.Inspector, s.spotlight, stats.banner)
+		s.matchupRect = image.Rectangle{}
+		s.betRect = image.Rectangle{}
+		var calloutAnchor image.Rectangle
+		if len(factions) > 0 {
+			s.matchupRect = a.drawMatchupBar(dst, stageRect, hudRect, lay.Inspector, s, factions)
+			s.betRect = a.drawPickWinnerChips(dst, stageRect, s.matchupRect, s, info.ID, stats.day, factions, i)
+			if !s.betRect.Empty() {
+				calloutAnchor = s.betRect
+			} else {
+				calloutAnchor = s.matchupRect
+			}
+		} else if !a.cinema {
+			calloutAnchor = a.drawStoryBanner(dst, stageRect, hudRect, lay.Inspector, s.spotlight, stats.banner)
+		}
+		a.drawCalloutBanner(dst, stageRect, calloutAnchor, s)
 		a.drawStatusStrip(dst, stageRect, s)
 		a.drawDayRibbon(dst, stageRect, s, info.ID)
 	}

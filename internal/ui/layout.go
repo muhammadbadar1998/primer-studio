@@ -105,6 +105,26 @@ func computeLayout(w, h int, sidebarCollapsed, analyticsOpen, analyticsExpanded,
 	return lay
 }
 
+func computeLayoutCinema(w, h int, split bool) layout {
+	lay := layout{
+		W:   float64(w),
+		H:   float64(h),
+		Top: image.Rect(0, 0, w, topBarHeight),
+	}
+	stageRight := max(panelGap+120, w-panelGap)
+	stageBottom := max(topBarHeight+panelGap+120, h-panelGap)
+	lay.Stage = image.Rect(panelGap, topBarHeight+panelGap, stageRight, stageBottom)
+	lay.StageCount = 1
+	lay.Stages[0] = lay.Stage
+	if split {
+		lay.StageCount = 2
+		mid := lay.Stage.Min.X + lay.Stage.Dx()/2
+		lay.Stages[0] = image.Rect(lay.Stage.Min.X, lay.Stage.Min.Y, mid-4, lay.Stage.Max.Y)
+		lay.Stages[1] = image.Rect(mid+4, lay.Stage.Min.Y, lay.Stage.Max.X, lay.Stage.Max.Y)
+	}
+	return lay
+}
+
 func (l layout) overUI(x, y float64) bool {
 	if rectContains(l.Top, x, y) || rectContains(l.Sidebar, x, y) || rectContains(l.Timeline, x, y) || rectContains(l.Analytics, x, y) {
 		return true

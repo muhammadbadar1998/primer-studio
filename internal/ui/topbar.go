@@ -80,6 +80,18 @@ func (a *App) drawTopBar(dst *ebiten.Image) {
 		a.tk.noteTooltip("Toggle procedural sound effects (M).")
 	}
 
+	cineStyle := buttonNormal
+	if a.cinema {
+		cineStyle = buttonAccent
+	}
+	cineRect := pack.next(44)
+	if a.tk.button(dst, "cinema", cineRect, "Cine", cineStyle) {
+		a.toggleCinema()
+	}
+	if a.tk.hover(cineRect) {
+		a.tk.noteTooltip("Toggle Cinema / Play Mode (H) — hides sidebar & engineering chrome.")
+	}
+
 	splitRect := pack.next(38)
 	splitStyle := buttonNormal
 	if a.split {

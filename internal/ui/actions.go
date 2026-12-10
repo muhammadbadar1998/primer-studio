@@ -112,6 +112,33 @@ func (a *App) setTool(t engine.GodTool) {
 	a.tool = t
 }
 
+func (a *App) toggleCinema() {
+	if !a.cinema {
+		a.savedSidebarCollapsed = a.sidebarCollapsed
+		a.savedAnalyticsOpen = a.analyticsOpen
+		a.savedInspectorOpen = a.inspectorOpen
+		a.savedLegendOpen = a.legendOpen
+		a.savedDebugHUD = a.debugHUD
+		a.cinema = true
+		a.sidebarCollapsed = true
+		a.analyticsOpen = false
+		a.inspectorOpen = false
+		a.debugHUD = false
+	} else {
+		a.cinema = false
+		a.sidebarCollapsed = a.savedSidebarCollapsed
+		a.analyticsOpen = a.savedAnalyticsOpen
+		a.inspectorOpen = a.savedInspectorOpen
+		a.legendOpen = a.savedLegendOpen
+		a.debugHUD = a.savedDebugHUD
+	}
+	for i := 0; i < len(a.sides); i++ {
+		if a.sides[i] != nil {
+			a.sides[i].fitPending = true
+		}
+	}
+}
+
 func (a *App) triggerSupplyShock() bool {
 	s := a.activeSide()
 	if s == nil {
@@ -216,6 +243,9 @@ func (a *App) applySeed(seed int64) {
 		s.eng.SetSeed(seed)
 		s.scrubbed = -1
 		s.selectedID = 0
+		s.milestones.Reset()
+		s.bet = WinnerBet{}
+		s.matchup = matchupState{}
 	}
 	a.seedText = strconv.FormatInt(seed, 10)
 	a.playing = false

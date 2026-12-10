@@ -33,7 +33,13 @@ type side struct {
 	hudRect      image.Rectangle
 	legendRect   image.Rectangle
 	toolbarRect  image.Rectangle
+	matchupRect  image.Rectangle
+	betRect      image.Rectangle
 	spawnVariant int
+
+	matchup    matchupState
+	milestones milestoneTracker
+	bet        WinnerBet
 
 	telCache []engine.Telemetry
 	telKey   telemetryCacheKey
@@ -114,17 +120,23 @@ type App struct {
 	turbo           *engine.Turbo
 	turboTargetDays int
 
-	sidebarCollapsed  bool
-	sidebarTab        int
-	analyticsOpen     bool
-	analyticsExpanded bool
-	analyticsTab      string
-	inspectorOpen     bool
-	legendOpen        bool
-	showFX            bool
-	debugHUD          bool
-	showSense         bool
-	tool              engine.GodTool
+	sidebarCollapsed      bool
+	sidebarTab            int
+	analyticsOpen         bool
+	analyticsExpanded     bool
+	analyticsTab          string
+	inspectorOpen         bool
+	legendOpen            bool
+	showFX                bool
+	debugHUD              bool
+	showSense             bool
+	tool                  engine.GodTool
+	cinema                bool
+	savedSidebarCollapsed bool
+	savedAnalyticsOpen    bool
+	savedInspectorOpen    bool
+	savedLegendOpen       bool
+	savedDebugHUD         bool
 
 	scatterX string
 	scatterY string
@@ -393,6 +405,21 @@ func (a *App) Update() error {
 			}
 			a.sfx.Play(kind, a.speed, a.turbo != nil, s.scrubbed)
 		}
+		if s.scrubbed < 0 && a.turbo == nil {
+			modID := s.eng.Config().ModuleID
+			s.eng.View(func(w *engine.World, _ engine.Module) {
+				factions := MatchupFactions(modID, w)
+				s.matchup.Update(factions, dt)
+				s.milestones.Observe(modID, w, factions, &s.bet)
+			})
+		}
+		if promoted := s.milestones.Step(dt); promoted != nil && i == a.active && a.sfx != nil {
+			kind := audio.SoundMilestone
+			if promoted.Dramatic {
+				kind = audio.SoundDramatic
+			}
+			a.sfx.Play(kind, a.speed, a.turbo != nil, s.scrubbed)
+		}
 	}
 	a.pollActiveAudio()
 	if didAdvance {
@@ -497,6 +524,8 @@ func (a *App) handleShortcuts(in Input) {
 		a.toggleTheme()
 	case just(ebiten.KeyM):
 		a.toggleMute()
+	case just(ebiten.KeyH):
+		a.toggleCinema()
 	case just(ebiten.Key1):
 		a.setTool(engine.ToolInspect)
 	case just(ebiten.Key2):
@@ -594,6 +623,9 @@ func (a *App) boardRect(index int) image.Rectangle {
 		return lay.Stage
 	}
 	r := lay.Stages[index]
+	if a.cinema {
+		return image.Rect(r.Min.X+4, r.Min.Y+4, r.Max.X-4, r.Max.Y-4)
+	}
 	return image.Rect(r.Min.X+4, r.Min.Y+22, r.Max.X-4, r.Max.Y-4)
 }
 
@@ -601,7 +633,11 @@ func (a *App) boardRect(index int) image.Rectangle {
 func (a *App) Draw(screen *ebiten.Image) {
 	started := time.Now()
 	defer func() { a.drawMs = ema(a.drawMs, elapsedMs(started)) }()
-	a.lastLayout = computeLayout(screen.Bounds().Dx(), screen.Bounds().Dy(), a.sidebarCollapsed, a.analyticsOpen, a.analyticsExpanded, a.inspectorOpen, a.split)
+	if a.cinema {
+		a.lastLayout = computeLayoutCinema(screen.Bounds().Dx(), screen.Bounds().Dy(), a.split)
+	} else {
+		a.lastLayout = computeLayout(screen.Bounds().Dx(), screen.Bounds().Dy(), a.sidebarCollapsed, a.analyticsOpen, a.analyticsExpanded, a.inspectorOpen, a.split)
+	}
 	a.in = a.pending
 	screen.Fill(a.th.Background)
 	a.tk.begin(a.th, a.in, a.frame, float64(a.lastLayout.W), float64(a.lastLayout.H))
@@ -609,20 +645,24 @@ func (a *App) Draw(screen *ebiten.Image) {
 		real := a.tk.in
 		a.tk.in = Input{MX: real.MX, MY: real.MY}
 		a.timeDraw(&a.drawStageMs, func() { a.drawStages(screen) })
-		a.timeDraw(&a.drawSidebarMs, func() { a.drawSidebar(screen) })
-		a.timeDraw(&a.drawTimelineMs, func() { a.drawTimeline(screen) })
-		a.timeDraw(&a.drawAnalyticsMs, func() { a.drawAnalytics(screen) })
-		a.drawInspector(screen)
+		if !a.cinema {
+			a.timeDraw(&a.drawSidebarMs, func() { a.drawSidebar(screen) })
+			a.timeDraw(&a.drawTimelineMs, func() { a.drawTimeline(screen) })
+			a.timeDraw(&a.drawAnalyticsMs, func() { a.drawAnalytics(screen) })
+			a.drawInspector(screen)
+		}
 		a.timeDraw(&a.drawTopMs, func() { a.drawTopBar(screen) })
 		a.tk.in = real
 		a.tk.drawPendingMenus(screen)
 		a.drawModals(screen)
 	} else {
 		a.timeDraw(&a.drawStageMs, func() { a.drawStages(screen) })
-		a.timeDraw(&a.drawSidebarMs, func() { a.drawSidebar(screen) })
-		a.timeDraw(&a.drawTimelineMs, func() { a.drawTimeline(screen) })
-		a.timeDraw(&a.drawAnalyticsMs, func() { a.drawAnalytics(screen) })
-		a.drawInspector(screen)
+		if !a.cinema {
+			a.timeDraw(&a.drawSidebarMs, func() { a.drawSidebar(screen) })
+			a.timeDraw(&a.drawTimelineMs, func() { a.drawTimeline(screen) })
+			a.timeDraw(&a.drawAnalyticsMs, func() { a.drawAnalytics(screen) })
+			a.drawInspector(screen)
+		}
 		a.timeDraw(&a.drawTopMs, func() { a.drawTopBar(screen) })
 		a.tk.drawPendingMenus(screen)
 	}
@@ -677,6 +717,9 @@ func (a *App) resetActive() {
 	s.spotlightID = 0
 	s.spotlightPartnerID = 0
 	s.spotlightTicks = 0
+	s.milestones.Reset()
+	s.bet = WinnerBet{}
+	s.matchup = matchupState{}
 	s.fitPending = true
 	a.playing = false
 	a.paramRev++
@@ -689,6 +732,9 @@ func (a *App) fitActive() {
 	s.spotlightID = 0
 	s.spotlightPartnerID = 0
 	s.spotlightTicks = 0
+	s.milestones.Reset()
+	s.bet = WinnerBet{}
+	s.matchup = matchupState{}
 	s.fitPending = true
 }
 

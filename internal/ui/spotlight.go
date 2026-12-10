@@ -205,14 +205,14 @@ func (a *App) toggleSpotlightSide(s *side) {
 	}
 }
 
-func (a *App) drawStoryBanner(dst *ebiten.Image, stage, hud, inspector image.Rectangle, spotlightOn bool, text string) {
+func (a *App) drawStoryBanner(dst *ebiten.Image, stage, hud, inspector image.Rectangle, spotlightOn bool, text string) image.Rectangle {
 	if text == "" {
-		return
+		return image.Rectangle{}
 	}
 	tw, _ := a.tk.txt.Measure(text, 10.5, false, false)
 	rect := storyBannerRect(stage, hud, inspector, tw)
 	if rect.Empty() {
-		return
+		return image.Rectangle{}
 	}
 	text = a.tk.txt.Truncate(text, float64(rect.Dx()-18), 10.5, false, false)
 	border := a.th.Border
@@ -223,6 +223,7 @@ func (a *App) drawStoryBanner(dst *ebiten.Image, stage, hud, inspector image.Rec
 	render.StrokeRoundRect(dst, float32(rect.Min.X), float32(rect.Min.Y), float32(rect.Dx()), float32(rect.Dy()), 7, 1, render.WithAlpha(border, 0xD0))
 	cx := float64(rect.Min.X) + float64(rect.Dx())/2
 	a.tk.txt.DrawCentered(dst, text, cx, float64(rect.Min.Y)+5, 10.5, a.th.Text, false, false)
+	return rect
 }
 
 func clampFloat(v, lo, hi float64) float64 {

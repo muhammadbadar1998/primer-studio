@@ -20,7 +20,7 @@ type Input struct {
 
 var watchedKeys = []ebiten.Key{
 	ebiten.KeySpace, ebiten.KeyPeriod, ebiten.KeyD, ebiten.KeyR, ebiten.KeyF, ebiten.KeyC,
-	ebiten.KeyI, ebiten.KeyT, ebiten.KeyM, ebiten.KeyF3, ebiten.KeyEscape, ebiten.KeyEnter, ebiten.KeyBackspace,
+	ebiten.KeyI, ebiten.KeyT, ebiten.KeyM, ebiten.KeyH, ebiten.KeyF3, ebiten.KeyEscape, ebiten.KeyEnter, ebiten.KeyBackspace,
 	ebiten.Key1, ebiten.Key2, ebiten.Key3, ebiten.Key4,
 	ebiten.KeyLeft, ebiten.KeyRight, ebiten.KeyUp, ebiten.KeyDown, ebiten.KeyTab,
 	ebiten.KeyDelete,
