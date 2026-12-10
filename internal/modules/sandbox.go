@@ -546,9 +546,17 @@ func (m *Sandbox) DescribeAgent(w *engine.World, a *engine.Agent) engine.AgentIn
 		}
 		info.Fields = append(info.Fields, engine.InfoField{Label: "Strategy", Value: name})
 	case "green_beard_kin":
+		altruistVal := "No"
+		if a.AltruismGene == 1 {
+			altruistVal = "Yes"
+		}
+		beardVal := "None"
+		if a.TagGene == 1 {
+			beardVal = "Green beard"
+		}
 		info.Fields = append(info.Fields,
-			engine.InfoField{Label: "Altruist", Value: fmt.Sprintf("%v", a.AltruismGene == 1)},
-			engine.InfoField{Label: "Beard tag", Value: fmt.Sprintf("%d", a.TagGene)},
+			engine.InfoField{Label: "Altruist", Value: altruistVal},
+			engine.InfoField{Label: "Beard tag", Value: beardVal},
 		)
 	}
 	if m.sir {

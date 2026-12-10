@@ -314,6 +314,38 @@ func DrawReferenceLine(dst *ebiten.Image, th *Theme, txt *Text, p Plot, y, minY,
 	}
 }
 
+func verticalMarkerLabelX(px, lw, pX, pW float64) float64 {
+	lx := px + 4
+	if lx+lw+6 > pX+pW {
+		lx = px - lw - 10
+	}
+	maxX := math.Max(pX+2, pX+pW-lw-6)
+	if lx < pX+2 {
+		lx = pX + 2
+	}
+	if lx > maxX {
+		lx = maxX
+	}
+	return lx
+}
+
+// DrawVerticalMarker draws a dashed vertical line at data coordinate x with an
+// optional compact pill label inside the plot bounds.
+func DrawVerticalMarker(dst *ebiten.Image, th *Theme, txt *Text, p Plot, x, minX, maxX float64, clr color.RGBA, label string) {
+	if maxX <= minX || x < minX || x > maxX {
+		return
+	}
+	px := p.XOf(x, minX, maxX)
+	StrokePolyline(dst, []Pt{{X: px, Y: p.Y}, {X: px, Y: p.Y + p.H}}, WithAlpha(clr, 0xD0), 1.2, true)
+	if label != "" {
+		lw, _ := txt.Measure(label, 9, true, false)
+		lx := verticalMarkerLabelX(px, lw, p.X, p.W)
+		FillRoundRect(dst, float32(lx), float32(p.Y+3), float32(lw+6), 14, 4, WithAlpha(th.Panel, 0xDD))
+		StrokeRoundRect(dst, float32(lx), float32(p.Y+3), float32(lw+6), 14, 4, 1, WithAlpha(clr, 0x90))
+		txt.Draw(dst, label, lx+3, p.Y+4, 9, clr, true, false)
+	}
+}
+
 // DrawLegend lays out a compact horizontal legend and returns its height.
 func DrawLegend(dst *ebiten.Image, th *Theme, txt *Text, x, y, width float64, items []Series) float64 {
 	cx := x

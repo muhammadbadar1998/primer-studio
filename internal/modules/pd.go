@@ -547,17 +547,39 @@ func (m *PD) Formulas() []engine.FormulaLine {
 	}
 }
 
+func pdActionName(act int, played bool) string {
+	if !played {
+		return "—"
+	}
+	if act == ActionCooperate {
+		return "Cooperated"
+	}
+	return "Defected"
+}
+
+func pdAgentRef(id int) string {
+	if id == 0 {
+		return "None"
+	}
+	return fmt.Sprintf("#%d", id)
+}
+
 func (m *PD) DescribeAgent(w *engine.World, a *engine.Agent) engine.AgentInfo {
-	info := engine.AgentInfo{Title: fmt.Sprintf("Agent #%d", a.ID)}
+	grudge := "None"
+	if a.Grudge {
+		grudge = "Holding grudge"
+	}
+	played := a.LastOpponent != 0
+	info := engine.AgentInfo{Title: fmt.Sprintf("%s #%d", StrategyName(a.Strategy), a.ID)}
 	info.Fields = append(info.Fields,
 		engine.InfoField{Label: "Strategy", Value: StrategyName(a.Strategy)},
 		engine.InfoField{Label: "Generation", Value: fmt.Sprintf("%d", a.Generation)},
-		engine.InfoField{Label: "Partner", Value: fmt.Sprintf("%d", a.Partner)},
+		engine.InfoField{Label: "Partner", Value: pdAgentRef(a.Partner)},
 		engine.InfoField{Label: "Payoff today", Value: fmt.Sprintf("%.2f", a.DailyPayoff)},
-		engine.InfoField{Label: "Memory partner", Value: fmt.Sprintf("%d", a.MemoryPartner)},
-		engine.InfoField{Label: "Last action", Value: fmt.Sprintf("%d", a.LastOwnAction)},
-		engine.InfoField{Label: "Opponent action", Value: fmt.Sprintf("%d", a.LastOppAction)},
-		engine.InfoField{Label: "Grudge", Value: fmt.Sprintf("%v", a.Grudge)},
+		engine.InfoField{Label: "Memory partner", Value: pdAgentRef(a.MemoryPartner)},
+		engine.InfoField{Label: "Last action", Value: pdActionName(a.LastOwnAction, played)},
+		engine.InfoField{Label: "Opponent action", Value: pdActionName(a.LastOppAction, played)},
+		engine.InfoField{Label: "Grudge", Value: grudge},
 	)
 	info.Log = describeLog(a)
 	return info

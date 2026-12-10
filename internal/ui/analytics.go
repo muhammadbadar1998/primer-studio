@@ -312,6 +312,7 @@ func (a *App) chartPopulation(dst *ebiten.Image, content image.Rectangle, s *sid
 		render.DrawSeries(clip, p, zipPoints(bxs, btotals), float64(xs[0]), float64(xs[len(xs)-1]), 0, maxY, a.th.Role(engine.RoleSecondary), 1.6, true)
 		a.tk.txt.Draw(dst, a.sides[1].label, float64(p.X)+p.W-60, p.Y-14, 9, a.th.Role(engine.RoleSecondary), true, false)
 	}
+	a.drawScheduleMarkers(clip, p, s, float64(xs[0]), float64(xs[len(xs)-1]), true)
 }
 
 func (a *App) chartTraits(dst *ebiten.Image, content image.Rectangle, s *side) {
@@ -479,7 +480,7 @@ func (a *App) chartSimplex(dst *ebiten.Image, content image.Rectangle, s *side) 
 	render.StrokePolyline(dst, append(tri, tri[0]), a.th.Border, 1.4, false)
 	a.chartHeader(dst, content, "Rock-paper-scissors simplex", nil)
 	a.tk.txt.Draw(dst, "R", topX-3, topY-18, 11, a.th.Role(engine.RoleSecondary), true, false)
-	a.tk.txt.Draw(dst, "P", rightX+6, rightY-4, 11, a.th.Role(engine.RolePrimary), true, false)
+	a.tk.txt.Draw(dst, "P", rightX+6, rightY-4, 11, a.th.Role(engine.RoleSky), true, false)
 	a.tk.txt.Draw(dst, "S", leftX-14, leftY-4, 11, a.th.Role(engine.RoleTertiary), true, false)
 
 	traj := make([]render.Pt, 0, len(ds))
@@ -587,6 +588,7 @@ func (a *App) chartMarket(dst *ebiten.Image, content image.Rectangle, s *side) {
 	if len(bPrice) > 1 {
 		render.DrawSeries(clip, pricePlot, zipPoints(bxs, bPrice), float64(xs[0]), float64(xs[len(xs)-1]), 0, maxY, a.th.Role(engine.RoleSecondary), 1.4, true)
 	}
+	a.drawScheduleMarkers(clip, pricePlot, s, float64(xs[0]), float64(xs[len(xs)-1]), true)
 
 	rightX := float64(content.Min.X) + leftW + 18
 	rightW := float64(content.Max.X) - rightX
@@ -725,7 +727,9 @@ func (a *App) chartEpidemic(dst *ebiten.Image, content image.Rectangle, s *side)
 	xsTop := dayNumbers(topDs)
 	a.chartHeader(dst, content, "Compartments", series)
 	render.DrawFrame(dst, a.th, a.tk.txt, top, "", "", "", float64(xsTop[0]), float64(xsTop[len(xsTop)-1]), 0, maxY)
-	render.DrawStackedAreas(plotClip(dst, top), a.th, a.tk.txt, top, xsTop, series, float64(xsTop[len(xsTop)-1]))
+	topClip := plotClip(dst, top)
+	render.DrawStackedAreas(topClip, a.th, a.tk.txt, top, xsTop, series, float64(xsTop[len(xsTop)-1]))
+	a.drawScheduleMarkers(topClip, top, s, float64(xsTop[0]), float64(xsTop[len(xsTop)-1]), true)
 
 	bottom := render.Plot{X: float64(content.Min.X) + 46, Y: float64(content.Min.Y) + upperH + 12, W: float64(content.Dx()) - 62, H: float64(content.Dy()) - upperH - 12 - render.ChartBottomPad}
 	if bottom.H > 30 {
@@ -764,6 +768,7 @@ func (a *App) chartEpidemic(dst *ebiten.Image, content image.Rectangle, s *side)
 		if len(bRt) > 1 {
 			render.DrawSeries(clip, bottom, zipPoints(bxs, bRt), float64(xsRt[0]), float64(xsRt[len(xsRt)-1]), 0, maxRt, a.th.Role(engine.RoleSecondary), 1.2, true)
 		}
+		a.drawScheduleMarkers(clip, bottom, s, float64(xsRt[0]), float64(xsRt[len(xsRt)-1]), false)
 	}
 }
 
@@ -794,7 +799,9 @@ func (a *App) chartAltruism(dst *ebiten.Image, content image.Rectangle, s *side)
 	xsTop := dayNumbers(topDs)
 	a.chartHeader(dst, content, "Altruists and signal bearers", series)
 	render.DrawFrame(dst, a.th, a.tk.txt, top, "", "", "", float64(xsTop[0]), float64(xsTop[len(xsTop)-1]), 0, maxY)
-	render.DrawStackedAreas(plotClip(dst, top), a.th, a.tk.txt, top, xsTop, series, float64(xsTop[len(xsTop)-1]))
+	topClip := plotClip(dst, top)
+	render.DrawStackedAreas(topClip, a.th, a.tk.txt, top, xsTop, series, float64(xsTop[len(xsTop)-1]))
+	a.drawScheduleMarkers(topClip, top, s, float64(xsTop[0]), float64(xsTop[len(xsTop)-1]), true)
 
 	bottom := render.Plot{X: float64(content.Min.X) + 46, Y: float64(content.Min.Y) + upperH + 12, W: float64(content.Dx()) - 62, H: float64(content.Dy()) - upperH - 12 - render.ChartBottomPad}
 	if bottom.H > 30 {
@@ -810,6 +817,7 @@ func (a *App) chartAltruism(dst *ebiten.Image, content image.Rectangle, s *side)
 		clip := plotClip(dst, bottom)
 		render.DrawSeries(clip, bottom, zipPoints(xsHam, ham), float64(xsHam[0]), float64(xsHam[len(xsHam)-1]), lo, hi, a.th.Role(engine.RolePrimary), 1.6, false)
 		render.DrawReferenceLine(dst, a.th, a.tk.txt, bottom, 0, lo, hi, a.th.Muted, "zero")
+		a.drawScheduleMarkers(clip, bottom, s, float64(xsHam[0]), float64(xsHam[len(xsHam)-1]), false)
 	}
 }
 
@@ -861,6 +869,7 @@ func (a *App) chartHawkDove(dst *ebiten.Image, content image.Rectangle, s *side)
 	if len(bShare) > 1 {
 		render.DrawSeries(clip, p, zipPoints(bxs, bShare), float64(xs[0]), float64(xs[len(xs)-1]), 0, 1, a.th.Role(engine.RoleSecondary), 1.5, true)
 	}
+	a.drawScheduleMarkers(clip, p, s, float64(xs[0]), float64(xs[len(xs)-1]), true)
 }
 
 func (a *App) latestTelemetryFor(s *side) (engine.Telemetry, bool) {
@@ -931,6 +940,45 @@ func fixedGroupSeries(days []engine.Telemetry, groups []fixedGroup, th *render.T
 	return out
 }
 
+func (a *App) drawScheduleMarkers(dst *ebiten.Image, p render.Plot, s *side, minX, maxX float64, showLabel bool) {
+	if s == nil || s.eng == nil {
+		return
+	}
+	for _, c := range s.eng.Schedule() {
+		label := ""
+		if showLabel {
+			label = c.Label
+			if label == "" {
+				label = fmt.Sprintf("Day %d", c.Day)
+			}
+		}
+		render.DrawVerticalMarker(dst, a.th, a.tk.txt, p, float64(c.Day), minX, maxX, a.th.Role(engine.RoleSecondary), label)
+	}
+}
+
+func groupColor(th *render.Theme, key string, fallbackIdx int) color.RGBA {
+	switch key {
+	case "alive", "tft", "buyer", "s":
+		return th.Role(engine.RolePrimary)
+	case "hawk", "fake", "ad", "i":
+		return th.Role(engine.RoleAlert)
+	case "dove", "gtft", "paper":
+		return th.Role(engine.RoleSky)
+	case "altruist", "ac", "scissors", "r":
+		return th.Role(engine.RoleTertiary)
+	case "selfish", "random", "d":
+		return th.Role(engine.RoleNeutral)
+	case "beards", "pavlov", "e":
+		return th.Role(engine.RoleYellow)
+	case "grudger":
+		return th.Role(engine.RolePurple)
+	case "rock", "seller":
+		return th.Role(engine.RoleSecondary)
+	default:
+		return chartColor(th, fallbackIdx)
+	}
+}
+
 func groupSeries(days []engine.Telemetry, th *render.Theme) []render.Series {
 	type meta struct {
 		key, label string
@@ -946,12 +994,25 @@ func groupSeries(days []engine.Telemetry, th *render.Theme) []render.Series {
 		}
 	}
 	out := make([]render.Series, 0, len(groups))
+	nonZero := make([]render.Series, 0, len(groups))
 	for i, g := range groups {
 		values := make([]float64, len(days))
+		hasPositive := false
 		for j, t := range days {
-			values[j] = float64(t.Group(g.key))
+			v := float64(t.Group(g.key))
+			values[j] = v
+			if v > 0 {
+				hasPositive = true
+			}
 		}
-		out = append(out, render.Series{Label: g.label, Values: values, Color: chartColor(th, i)})
+		s := render.Series{Label: g.label, Values: values, Color: groupColor(th, g.key, i)}
+		out = append(out, s)
+		if hasPositive {
+			nonZero = append(nonZero, s)
+		}
+	}
+	if len(nonZero) > 0 {
+		return nonZero
 	}
 	return out
 }

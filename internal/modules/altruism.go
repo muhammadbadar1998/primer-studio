@@ -527,20 +527,47 @@ func (m *Altruism) Formulas() []engine.FormulaLine {
 }
 
 func (m *Altruism) DescribeAgent(w *engine.World, a *engine.Agent) engine.AgentInfo {
-	kind := "Forager"
 	if a.Kind == 1 {
-		kind = "Predator"
+		return engine.AgentInfo{
+			Title: fmt.Sprintf("Predator #%d", a.ID),
+			Fields: []engine.InfoField{
+				{Label: "Kind", Value: "Predator"},
+				{Label: "Generation", Value: fmt.Sprintf("%d", a.Generation)},
+				{Label: "Age", Value: fmt.Sprintf("%d days", a.AgeDays)},
+			},
+			Log: describeLog(a),
+		}
 	}
-	info := engine.AgentInfo{Title: fmt.Sprintf("Agent #%d", a.ID)}
+	role := "Selfish"
+	switch {
+	case a.AltruismGene == 1 && a.TagGene == 1:
+		role = "True Beard"
+	case a.AltruismGene == 0 && a.TagGene == 1:
+		role = "Fake Beard"
+	case a.AltruismGene == 1:
+		role = "Altruist"
+	}
+	altruistVal := "No"
+	if a.AltruismGene == 1 {
+		altruistVal = "Yes"
+	}
+	beardVal := "None"
+	if a.TagGene == 1 {
+		beardVal = "Green beard"
+	}
+	info := engine.AgentInfo{Title: fmt.Sprintf("%s #%d", role, a.ID)}
 	info.Fields = append(info.Fields,
-		engine.InfoField{Label: "Kind", Value: kind},
+		engine.InfoField{Label: "Kind", Value: "Forager"},
 		engine.InfoField{Label: "Generation", Value: fmt.Sprintf("%d", a.Generation)},
-		engine.InfoField{Label: "Altruist", Value: fmt.Sprintf("%v", a.AltruismGene == 1)},
-		engine.InfoField{Label: "Beard tag", Value: fmt.Sprintf("%d", a.TagGene)},
+		engine.InfoField{Label: "Altruist", Value: altruistVal},
+		engine.InfoField{Label: "Beard tag", Value: beardVal},
 		engine.InfoField{Label: "Energy", Value: fmt.Sprintf("%.1f", a.Energy)},
 		engine.InfoField{Label: "Food today", Value: fmt.Sprintf("%.2f", a.Food)},
 		engine.InfoField{Label: "Offspring", Value: fmt.Sprintf("%d", a.Offspring)},
 	)
+	if a.WarnedUntil > w.Tick {
+		info.Fields = append(info.Fields, engine.InfoField{Label: "Status", Value: "Warned!"})
+	}
 	info.Log = describeLog(a)
 	return info
 }

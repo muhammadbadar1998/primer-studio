@@ -481,19 +481,42 @@ func (m *Market) DescribeAgent(w *engine.World, a *engine.Agent) engine.AgentInf
 	if a.Kind == 1 {
 		role = "Seller"
 	}
+	dealStatus := "Heading to plaza"
+	if a.Traded {
+		if a.DailyPayoff > 0 {
+			dealStatus = fmt.Sprintf("Traded at $%.2f", a.DailyPayoff)
+		} else {
+			dealStatus = "No deal"
+		}
+	}
+	partner := "Unpaired"
+	if a.Partner != 0 {
+		partner = fmt.Sprintf("#%d", a.Partner)
+	}
+	fields := []engine.InfoField{
+		{Label: "Role", Value: role},
+		{Label: "Today's deal", Value: dealStatus},
+	}
+	if a.Kind == 0 {
+		fields = append(fields,
+			engine.InfoField{Label: "WTP", Value: fmt.Sprintf("%.2f", a.WTP)},
+			engine.InfoField{Label: "Bid", Value: fmt.Sprintf("%.2f", a.Bid)},
+		)
+	} else {
+		fields = append(fields,
+			engine.InfoField{Label: "Marginal cost", Value: fmt.Sprintf("%.2f", a.MC)},
+			engine.InfoField{Label: "Ask", Value: fmt.Sprintf("%.2f", a.Ask)},
+		)
+	}
+	fields = append(fields,
+		engine.InfoField{Label: "Surplus", Value: fmt.Sprintf("%.2f", a.Surplus)},
+		engine.InfoField{Label: "Wealth", Value: fmt.Sprintf("%.2f", a.Wealth)},
+		engine.InfoField{Label: "Partner", Value: partner},
+	)
 	return engine.AgentInfo{
-		Title: fmt.Sprintf("Agent #%d", a.ID),
-		Fields: []engine.InfoField{
-			{Label: "Role", Value: role},
-			{Label: "WTP", Value: fmt.Sprintf("%.2f", a.WTP)},
-			{Label: "Marginal cost", Value: fmt.Sprintf("%.2f", a.MC)},
-			{Label: "Bid", Value: fmt.Sprintf("%.2f", a.Bid)},
-			{Label: "Ask", Value: fmt.Sprintf("%.2f", a.Ask)},
-			{Label: "Surplus", Value: fmt.Sprintf("%.2f", a.Surplus)},
-			{Label: "Wealth", Value: fmt.Sprintf("%.2f", a.Wealth)},
-			{Label: "Partner", Value: fmt.Sprintf("%d", a.Partner)},
-		},
-		Log: describeLog(a),
+		Title:  fmt.Sprintf("%s #%d", role, a.ID),
+		Fields: fields,
+		Log:    describeLog(a),
 	}
 }
 
