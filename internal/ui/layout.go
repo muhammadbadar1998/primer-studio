@@ -92,8 +92,9 @@ func computeLayout(w, h int, sidebarCollapsed, analyticsOpen, analyticsExpanded,
 			wIn = 270
 		}
 		hIn := 430
-		if lay.Stage.Dy() < hIn+44 {
-			hIn = lay.Stage.Dy() - 44
+		maxH := lay.Stage.Dy() - 68
+		if hIn > maxH {
+			hIn = maxH
 		}
 		if hIn < 120 {
 			hIn = 120

@@ -68,7 +68,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 			a.showFX = !a.showFX
 		}
 		if a.tk.hover(fxRect) {
-			a.tk.noteTooltip("Toggle interaction arcs & event badges (E).")
+			a.tk.noteTooltip("Toggle interaction arcs & event cues (E).")
 		}
 		diagStyle := buttonGhost
 		if a.debugHUD {
@@ -143,12 +143,14 @@ func (a *App) drawStages(dst *ebiten.Image) {
 			if !board.Empty() {
 				stageDst := dst.SubImage(board).(*ebiten.Image)
 				a.board.Draw(stageDst, a.th, s.cam, w.Bounds)
-				render.DrawOverlays(stageDst, a.th, a.tk.txt, s.cam, m.Overlays(w))
+				overlays := m.Overlays(w)
+				render.DrawOverlays(stageDst, a.th, a.tk.txt, s.cam, overlays)
 				a.food.Draw(stageDst, a.th, s.cam, w)
 				s.arena.DrawAgents(stageDst, a.th, a.tk.txt, s.cam, w, m, s.selectedID, s.hoverID, a.showSense)
 				if a.showFX {
 					a.effects.Draw(stageDst, a.th, s.cam, w)
 				}
+				render.DrawOverlayLabels(stageDst, a.th, a.tk.txt, s.cam, overlays)
 				render.DrawEvents(stageDst, a.th, a.tk.txt, s.cam, w, s.selectedID, s.hoverID, a.speed, a.showFX)
 			}
 
@@ -183,40 +185,13 @@ func (a *App) drawStages(dst *ebiten.Image) {
 
 			hover := 0
 			if inBoard {
-				bestDist := math.MaxFloat64
-				for idx := range w.Agents {
-					agent := &w.Agents[idx]
-					if !agent.Alive {
-						continue
-					}
-					sx, sy := s.cam.WorldToScreen(agent.X, agent.Y)
-					d := math.Hypot(sx-posX, sy-posY)
-					radius := math.Max(5.0, (5.2+agent.Size*5.2)*s.cam.Zoom)
-					if d <= math.Max(10, radius+5) && d < bestDist {
-						bestDist = d
-						hover = agent.ID
-					}
-				}
+				hover = s.arena.PickAgent(posX, posY, 5)
 			}
 			s.hoverID = hover
 
 			if a.clickReady && a.clickSide == i {
 				a.clickReady = false
-				best := 0
-				bestDist := math.MaxFloat64
-				for idx := range w.Agents {
-					agent := &w.Agents[idx]
-					if !agent.Alive {
-						continue
-					}
-					sx, sy := s.cam.WorldToScreen(agent.X, agent.Y)
-					d := math.Hypot(sx-a.clickX, sy-a.clickY)
-					radius := math.Max(5.0, (5.2+agent.Size*5.2)*s.cam.Zoom)
-					if d <= math.Max(13, radius+6) && d < bestDist {
-						bestDist = d
-						best = agent.ID
-					}
-				}
+				best := s.arena.PickAgent(a.clickX, a.clickY, 6)
 				s.selectedID = best
 				if best != 0 {
 					a.inspectorOpen = true
@@ -381,9 +356,9 @@ func (a *App) drawStageLegend(dst *ebiten.Image, stage image.Rectangle, hud imag
 	render.StrokeRoundRect(dst, float32(x), float32(y), float32(cardW), float32(cardH), 8, 1, render.WithAlpha(a.th.Border, 0xC8))
 
 	a.tk.txt.Draw(dst, "KEY", x+10, y+6, 9, a.th.Muted, true, false)
-	toggleLabel := "▾"
+	toggleLabel := "-"
 	if !a.legendOpen {
-		toggleLabel = "▸"
+		toggleLabel = "+"
 	}
 	toggleRect := image.Rect(int(x+cardW)-26, int(y)+2, int(x+cardW)-4, int(y+headH)-2)
 	if a.tk.button(dst, fmt.Sprintf("stage-legend-toggle-%d", index), toggleRect, toggleLabel, buttonGhost) {

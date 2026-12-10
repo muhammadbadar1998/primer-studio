@@ -50,7 +50,7 @@ func (b *Board) Draw(dst *ebiten.Image, th *Theme, cam Camera, bounds float64) {
 	b.path.LineTo(float32(x11), float32(y11+thickness))
 	b.path.LineTo(float32(x01), float32(y01+thickness))
 	b.path.Close()
-	vector.FillPath(dst, &b.path, nil, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(shade(th.BoardSide, 0.86))})
+	vector.FillPath(dst, &b.path, nil, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(shade(th.BoardSide, 0.84))})
 
 	b.path.Reset()
 	b.path.MoveTo(float32(x00), float32(y00))
@@ -59,13 +59,17 @@ func (b *Board) Draw(dst *ebiten.Image, th *Theme, cam Camera, bounds float64) {
 	b.path.LineTo(float32(x01), float32(y01))
 	b.path.Close()
 	vector.FillPath(dst, &b.path, nil, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(th.BoardTop)})
-	vector.StrokePath(dst, &b.path, &vector.StrokeOptions{Width: 1.5, LineJoin: vector.LineJoinRound}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(th.Border)})
 
-	step := bounds / 16
+	// Subtle overhead lamp sheen across the center of the tabletop.
+	cx, cy := cam.WorldToScreen(bounds/2, bounds/2)
+	rx, ry := cam.WorldCircleRadii(bounds * 0.42)
+	FillEllipse(dst, float32(cx), float32(cy), float32(rx), float32(ry), WithAlpha(shade(th.BoardTop, 1.12), 0x30))
+
+	step := bounds / 12
 	if step < 20 {
 		step = 20
 	}
-	grid := WithAlpha(th.Grid, 0xB0)
+	grid := WithAlpha(th.Grid, 0x78)
 	b.gridPath.Reset()
 	for x := step; x < bounds; x += step {
 		sx0, sy0 := cam.WorldToScreen(x, 0)
@@ -80,6 +84,12 @@ func (b *Board) Draw(dst *ebiten.Image, th *Theme, cam Camera, bounds float64) {
 		b.gridPath.LineTo(float32(sx1), float32(sy1))
 	}
 	vector.StrokePath(dst, &b.gridPath, &vector.StrokeOptions{Width: 1}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(grid)})
+
+	// Crisp perimeter border and top-back bevel highlight.
+	vector.StrokePath(dst, &b.path, &vector.StrokeOptions{Width: 1.5, LineJoin: vector.LineJoinRound}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(shade(th.BoardSide, 0.78))})
+	bevel := WithAlpha(shade(th.BoardTop, 1.28), 0xA8)
+	vector.StrokeLine(dst, float32(x00), float32(y00), float32(x10), float32(y10), 1.4, bevel, true)
+	vector.StrokeLine(dst, float32(x00), float32(y00), float32(x01), float32(y01), 1.4, bevel, true)
 }
 
 func colorScale(c color.RGBA) ebiten.ColorScale {

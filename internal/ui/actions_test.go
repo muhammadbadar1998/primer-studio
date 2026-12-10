@@ -328,3 +328,23 @@ func TestMergeInputAccumulatesEvents(t *testing.T) {
 		t.Fatalf("clearEvents left events: %+v", pending)
 	}
 }
+
+func TestInspectorDoesNotOverlapChartsButtonOrHint(t *testing.T) {
+	for _, tc := range []struct {
+		w, h      int
+		analytics bool
+	}{
+		{1440, 900, false},
+		{1440, 900, true},
+		{1100, 700, false},
+		{1100, 700, true},
+	} {
+		lay := computeLayout(tc.w, tc.h, false, tc.analytics, false, true, false)
+		if !tc.analytics && lay.Inspector.Overlaps(lay.ChartsButton) {
+			t.Fatalf("%dx%d inspector %v overlaps ChartsButton %v", tc.w, tc.h, lay.Inspector, lay.ChartsButton)
+		}
+		if lay.Inspector.Max.Y > lay.Stage.Max.Y-38 {
+			t.Fatalf("%dx%d (analytics=%v) inspector Max.Y=%d intrudes on bottom hint/button zone (Stage.Max.Y=%d)", tc.w, tc.h, tc.analytics, lay.Inspector.Max.Y, lay.Stage.Max.Y)
+		}
+	}
+}
