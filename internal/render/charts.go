@@ -276,12 +276,24 @@ func DrawStackedAreas(dst *ebiten.Image, th *Theme, txt *Text, p Plot, days []in
 	DrawSeries(dst, p, totals, minX, maxX, 0, maxY, th.Text, 1.5, false)
 }
 
-// DrawReferenceLine draws a horizontal reference line.
+// DrawReferenceLine draws a horizontal reference line inside the visible range.
 func DrawReferenceLine(dst *ebiten.Image, th *Theme, txt *Text, p Plot, y, minY, maxY float64, clr color.RGBA, label string) {
+	if y < minY || y > maxY {
+		return
+	}
 	py := p.YOf(y, minY, maxY)
 	StrokePolyline(dst, []Pt{{X: p.X, Y: py}, {X: p.X + p.W, Y: py}}, clr, 1.2, true)
 	if label != "" {
-		txt.Draw(dst, label, p.X+p.W-90, py-14, 10, clr, true, false)
+		lw, _ := txt.Measure(label, 10, true, false)
+		lx := p.X + p.W - lw - 4
+		if lx < p.X+4 {
+			lx = p.X + 4
+		}
+		ly := py - 14
+		if ly < p.Y {
+			ly = py + 2
+		}
+		txt.Draw(dst, label, lx, ly, 10, clr, true, false)
 	}
 }
 

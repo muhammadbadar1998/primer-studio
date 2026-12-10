@@ -393,22 +393,25 @@ func (m *PD) Step(w *engine.World) {
 		a.Traded = true
 		partner.Traded = true
 		a.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogContest, Other: int32(partner.ID), Value: float32(a.DailyPayoff)})
+		partner.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogContest, Other: int32(a.ID), Value: float32(partner.DailyPayoff)})
 		w.AddEvent(engine.EventContest, a.HomeX, a.HomeY, a.DailyPayoff, a.ID)
 	}
 }
 
 func (m *PD) EndDay(w *engine.World) {
+	rounds := float64(max(1, engine.Int(m.params, "rounds", 6)))
 	for i := range w.Agents {
 		a := &w.Agents[i]
 		if !a.Alive {
 			continue
 		}
-		if !SurvivalRoll(w.RNG, a.Food) {
+		score := a.Food / rounds
+		if !SurvivalRoll(w.RNG, score) {
 			Kill(w, a, engine.EventDied)
 			continue
 		}
 		a.AgeDays++
-		if ReproductionRoll(w.RNG, a.Food) {
+		if ReproductionRoll(w.RNG, score) {
 			m.births = append(m.births, a.ID)
 		}
 	}
@@ -497,7 +500,14 @@ func (m *PD) Visual(w *engine.World, a *engine.Agent) engine.AgentVisual {
 	if a.Strategy >= 0 && a.Strategy < len(roles) {
 		role = roles[a.Strategy]
 	}
-	return engine.AgentVisual{Role: role, Accessory: engine.AccessoryHalo, Alpha: 1}
+	accessory := engine.AccessoryNone
+	switch a.Strategy {
+	case StrategyAC, StrategyGTFT:
+		accessory = engine.AccessoryHalo
+	case StrategyAD:
+		accessory = engine.AccessoryHorns
+	}
+	return engine.AgentVisual{Role: role, Accessory: accessory, Alpha: 1}
 }
 
 func (m *PD) Overlays(w *engine.World) []engine.Overlay {

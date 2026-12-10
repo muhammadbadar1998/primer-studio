@@ -153,3 +153,30 @@ func TestDailyConversion(t *testing.T) {
 		t.Fatal("score 0 survived")
 	}
 }
+
+func TestHawkDoveMeanFoodAndChartSpec(t *testing.T) {
+	w := engine.NewWorld(400, 100, engine.NewRNG(9))
+	m := NewHawkDove()
+	m.Init(w)
+	for i := 2; i < len(w.Agents); i++ {
+		w.Agents[i].Alive = false
+	}
+	a, b := &w.Agents[0], &w.Agents[1]
+	a.Strategy, b.Strategy = 1, 1
+	f := &engine.FoodItem{X: 100, Y: 100, Amount: 2, Kind: engine.FoodPair}
+	m.resolve(w, a, b, f)
+	tel := m.Telemetry(w)
+	meanFood, ok := tel.Value("mean_food")
+	if !ok || meanFood <= 0 {
+		t.Fatalf("expected positive mean_food after contest, got %v (ok=%v)", meanFood, ok)
+	}
+	hasChart := false
+	for _, c := range m.Charts() {
+		if c.Kind == engine.ChartHawkDove {
+			hasChart = true
+		}
+	}
+	if !hasChart {
+		t.Fatal("HawkDove.Charts() missing ChartHawkDove")
+	}
+}

@@ -45,6 +45,66 @@ func Downsample(n, max int) []int {
 	return out
 }
 
+// DownsampleMinMaxFunc selects indices preserving the first, last, and the
+// min/max value inside each bucket so sharp spikes and crashes remain visible.
+func DownsampleMinMaxFunc(n, buckets int, valueAt func(int) float64) []int {
+	if n <= 0 {
+		return nil
+	}
+	if buckets < 1 {
+		buckets = 1
+	}
+	if n <= buckets*2+2 {
+		out := make([]int, n)
+		for i := range out {
+			out[i] = i
+		}
+		return out
+	}
+	out := make([]int, 0, buckets*2+2)
+	out = append(out, 0)
+	interior := n - 2
+	for b := 0; b < buckets; b++ {
+		start := 1 + b*interior/buckets
+		end := 1 + (b+1)*interior/buckets
+		if start >= end {
+			continue
+		}
+		minIdx, maxIdx := start, start
+		minVal, maxVal := valueAt(start), valueAt(start)
+		for i := start + 1; i < end; i++ {
+			v := valueAt(i)
+			if v < minVal {
+				minVal = v
+				minIdx = i
+			}
+			if v > maxVal {
+				maxVal = v
+				maxIdx = i
+			}
+		}
+		loIdx, hiIdx := minIdx, maxIdx
+		if hiIdx < loIdx {
+			loIdx, hiIdx = hiIdx, loIdx
+		}
+		if loIdx > out[len(out)-1] {
+			out = append(out, loIdx)
+		}
+		if hiIdx > out[len(out)-1] {
+			out = append(out, hiIdx)
+		}
+	}
+	if out[len(out)-1] != n-1 {
+		out = append(out, n-1)
+	}
+	return out
+}
+
+// DownsampleMinMax preserves min and max extrema across buckets of values.
+func DownsampleMinMax(values []float64, buckets int) []int {
+	return DownsampleMinMaxFunc(len(values), buckets, func(i int) float64 { return values[i] })
+}
+
 // SimplexPoint maps barycentric shares of rock, paper, and scissors into an
 // equilateral triangle centered at (cx, cy) with circumradius r.
 func SimplexPoint(rock, paper, scissors, cx, cy, r float64) (float64, float64) {

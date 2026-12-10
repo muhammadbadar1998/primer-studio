@@ -193,7 +193,7 @@ func (m *Epidemic) progress(w *engine.World, a *engine.Agent) {
 			delay := engine.Int(p, "quarantine_delay", 3) * w.TicksPerDay
 			if w.Tick-a.InfectedTick >= delay {
 				a.Quarantined = true
-				a.X, a.Y = w.Bounds-55, 55
+				a.X, a.Y = quarantineSpot(w.Bounds, a.ID)
 			}
 		}
 		if w.Tick >= a.InfectiousUntil {
@@ -262,14 +262,13 @@ func (m *Epidemic) Step(w *engine.World) {
 			}
 		}
 	}
-	boxX, boxY := w.Bounds-55, 55.0
 	for i := range w.Agents {
 		a := &w.Agents[i]
 		if !a.Alive {
 			continue
 		}
 		if a.Quarantined {
-			a.X, a.Y = boxX, boxY
+			a.X, a.Y = quarantineSpot(w.Bounds, a.ID)
 			continue
 		}
 		if dist2(a.X, a.Y, a.HomeX, a.HomeY) > 14*14 {
@@ -281,7 +280,22 @@ func (m *Epidemic) Step(w *engine.World) {
 	}
 }
 
+func quarantineSpot(bounds float64, id int) (float64, float64) {
+	slot := id % 36
+	if slot < 0 {
+		slot = -slot
+	}
+	col := slot % 6
+	row := slot / 6
+	return bounds - 86 + float64(col)*12.4, 24 + float64(row)*12.4
+}
+
 func (m *Epidemic) EndDay(w *engine.World) {
+	for i := range w.Agents {
+		if w.Agents[i].Alive {
+			w.Agents[i].AgeDays++
+		}
+	}
 	m.updateMetrics(w)
 }
 
@@ -301,11 +315,11 @@ func (m *Epidemic) updateMetrics(w *engine.World) {
 			infectious++
 		}
 	}
-	beta := engine.Float(p, "beta", 0)
+	effBeta := engine.Float(p, "beta", 0) * (1 - engine.Float(p, "distancing", 0))
 	radius := engine.Float(p, "transmission_radius", 18)
 	density := float64(alive) / (w.Bounds * w.Bounds)
 	contacts := density * math.Pi * radius * radius
-	r0 := beta * contacts * float64(engine.Int(p, "infectious_days", 7))
+	r0 := effBeta * contacts * float64(engine.Int(p, "infectious_days", 7))
 	if r0 < 0 {
 		r0 = 0
 	}
@@ -362,10 +376,11 @@ func (m *Epidemic) Telemetry(w *engine.World) engine.Telemetry {
 		t.AddGroup(keys[i], labels[i], c)
 	}
 	p := m.params
+	effBeta := engine.Float(p, "beta", 0) * (1 - engine.Float(p, "distancing", 0))
 	radius := engine.Float(p, "transmission_radius", 18)
 	density := float64(t.Population) / (w.Bounds * w.Bounds)
 	contacts := density * math.Pi * radius * radius
-	r0 := R0(engine.Float(p, "beta", 0), contacts, float64(engine.Int(p, "infectious_days", 7)))
+	r0 := R0(effBeta, contacts, float64(engine.Int(p, "infectious_days", 7)))
 	t.AddMetric("r0", "R0", r0)
 	t.AddMetric("rt", "Rt", m.rt)
 	t.AddMetric("peak", "Peak infectious %", m.peak)

@@ -132,3 +132,38 @@ func TestFitRangeAndClamp(t *testing.T) {
 		}
 	}
 }
+
+func TestDownsampleMinMaxPreservesSpikesAndCrashes(t *testing.T) {
+	const n = 5000
+	vals := make([]float64, n)
+	for i := range vals {
+		vals[i] = math.Sin(float64(i)*0.02) * 10
+	}
+	const spikeIdx = 1234
+	const crashIdx = 3456
+	vals[spikeIdx] = 1000
+	vals[crashIdx] = -500
+
+	got := chartmath.DownsampleMinMax(vals, 150)
+	if len(got) == 0 || got[0] != 0 || got[len(got)-1] != n-1 {
+		t.Fatalf("endpoints missing: len=%d", len(got))
+	}
+	if len(got) > 150*2+2 {
+		t.Fatalf("len(got) = %d, want <= %d", len(got), 150*2+2)
+	}
+	hasSpike, hasCrash := false, false
+	for i, idx := range got {
+		if i > 0 && idx <= got[i-1] {
+			t.Fatalf("non-increasing index at %d: %d <= %d", i, idx, got[i-1])
+		}
+		if idx == spikeIdx {
+			hasSpike = true
+		}
+		if idx == crashIdx {
+			hasCrash = true
+		}
+	}
+	if !hasSpike || !hasCrash {
+		t.Fatalf("min-max downsampling lost extrema: spike=%v crash=%v", hasSpike, hasCrash)
+	}
+}
