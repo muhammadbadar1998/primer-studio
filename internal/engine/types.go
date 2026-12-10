@@ -258,11 +258,36 @@ const (
 	EventCall
 )
 
+// EventOutcome distinguishes module-specific interaction results for the renderer
+// without allocating strings during simulation ticks.
+type EventOutcome uint8
+
+const (
+	OutcomeNeutral      EventOutcome = iota
+	OutcomeFight                     // Hawk vs Hawk injury clash
+	OutcomeSteal                     // Hawk steals from Dove
+	OutcomeShare                     // Dove vs Dove peaceful split / lone take
+	OutcomeCoopMutual                // PD C/C mutual cooperation
+	OutcomeCoopBetrayed              // PD C/D or D/C temptation/sucker
+	OutcomeDefectMutual              // PD D/D mutual defection
+	OutcomeDominated                 // RPS winner beats loser
+	OutcomeTradeDeal                 // Market agreed trade
+	OutcomeNoDeal                    // Market rejected / policy-blocked trade
+	OutcomePredation                 // Predator kills prey
+	OutcomeAlarmCall                 // Altruist alarm sonar wave
+	OutcomeInfect                    // Epidemic transmission link
+)
+
 // Event is a transient visual event; renderers format the text.
 type Event struct {
 	ID        int
 	X, Y      float64
+	X2, Y2    float64
+	HasLink   bool
+	Radius    float64
 	Kind      EventKind
+	Outcome   EventOutcome
+	Role      Role
 	Value     float64
 	TargetID  int
 	StartTick int
@@ -447,17 +472,25 @@ func (w *World) RebuildGrids() {
 }
 
 func (w *World) AddEvent(kind EventKind, x, y, value float64, targetID int) {
-	w.NextEventID++
-	w.Events = append(w.Events, Event{
-		ID:        w.NextEventID,
-		X:         x,
-		Y:         y,
-		Kind:      kind,
-		Value:     value,
-		TargetID:  targetID,
-		StartTick: w.Tick,
-		TTL:       60,
+	w.AddRichEvent(Event{
+		X:        x,
+		Y:        y,
+		Kind:     kind,
+		Value:    value,
+		TargetID: targetID,
 	})
+}
+
+// AddRichEvent appends a transient visual event with optional link coordinates
+// and semantic outcome, preserving the 160-event ring buffer cap.
+func (w *World) AddRichEvent(ev Event) {
+	w.NextEventID++
+	ev.ID = w.NextEventID
+	ev.StartTick = w.Tick
+	if ev.TTL <= 0 {
+		ev.TTL = 60
+	}
+	w.Events = append(w.Events, ev)
 	if len(w.Events) > 160 {
 		w.Events = append(w.Events[:0], w.Events[len(w.Events)-120:]...)
 	}

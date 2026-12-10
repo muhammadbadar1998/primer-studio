@@ -387,14 +387,40 @@ func (m *PD) Step(w *engine.World) {
 			Bound(a, w)
 			continue
 		}
+		cc, cd, dd := 0, 0, 0
 		for r := 0; r < rounds; r++ {
-			m.PlayRound(w, a, partner, r)
+			actA, actB := m.PlayRound(w, a, partner, r)
+			switch {
+			case actA == ActionCooperate && actB == ActionCooperate:
+				cc++
+			case actA == ActionDefect && actB == ActionDefect:
+				dd++
+			default:
+				cd++
+			}
+		}
+		outcome := engine.OutcomeDefectMutual
+		switch {
+		case cc >= cd && cc >= dd:
+			outcome = engine.OutcomeCoopMutual
+		case cd > 0 && cd >= dd:
+			outcome = engine.OutcomeCoopBetrayed
 		}
 		a.Traded = true
 		partner.Traded = true
 		a.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogContest, Other: int32(partner.ID), Value: float32(a.DailyPayoff)})
 		partner.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogContest, Other: int32(a.ID), Value: float32(partner.DailyPayoff)})
-		w.AddEvent(engine.EventContest, a.HomeX, a.HomeY, a.DailyPayoff, a.ID)
+		w.AddRichEvent(engine.Event{
+			Kind:     engine.EventContest,
+			Outcome:  outcome,
+			X:        a.X,
+			Y:        a.Y,
+			X2:       partner.X,
+			Y2:       partner.Y,
+			HasLink:  true,
+			Value:    a.DailyPayoff,
+			TargetID: a.ID,
+		})
 	}
 }
 
@@ -507,7 +533,11 @@ func (m *PD) Visual(w *engine.World, a *engine.Agent) engine.AgentVisual {
 	case StrategyAD:
 		accessory = engine.AccessoryHorns
 	}
-	return engine.AgentVisual{Role: role, Accessory: accessory, Alpha: 1}
+	ring := engine.RingNone
+	if a.Strategy == StrategyGrudger && a.Grudge {
+		ring = engine.RingInfected
+	}
+	return engine.AgentVisual{Role: role, Accessory: accessory, Ring: ring, Alpha: 1}
 }
 
 func (m *PD) Overlays(w *engine.World) []engine.Overlay {

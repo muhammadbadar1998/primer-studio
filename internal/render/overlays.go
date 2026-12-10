@@ -87,8 +87,22 @@ func drawWorldRect(dst *ebiten.Image, th *Theme, cam Camera, o engine.Overlay, f
 // BadgeRise is the vertical speed of a floating event badge in pixels per tick.
 const BadgeRise = 0.45
 
-func eventColor(th *Theme, kind engine.EventKind) color.RGBA {
-	switch kind {
+func eventColor(th *Theme, e engine.Event) color.RGBA {
+	switch e.Outcome {
+	case engine.OutcomeFight, engine.OutcomeDefectMutual, engine.OutcomePredation, engine.OutcomeInfect:
+		return th.Role(engine.RoleAlert)
+	case engine.OutcomeSteal, engine.OutcomeCoopBetrayed:
+		return th.Role(engine.RoleSecondary)
+	case engine.OutcomeShare, engine.OutcomeCoopMutual, engine.OutcomeTradeDeal:
+		return th.Role(engine.RoleTertiary)
+	case engine.OutcomeNoDeal:
+		return th.Role(engine.RoleNeutral)
+	case engine.OutcomeDominated:
+		return th.Role(e.Role)
+	case engine.OutcomeAlarmCall:
+		return th.Role(engine.RoleYellow)
+	}
+	switch e.Kind {
 	case engine.EventFood:
 		return th.Role(engine.RoleTertiary)
 	case engine.EventReproduced:
@@ -118,17 +132,43 @@ func eventColor(th *Theme, kind engine.EventKind) color.RGBA {
 
 // EventLabel formats a transient event for a floating badge.
 func EventLabel(e engine.Event) string {
+	switch e.Outcome {
+	case engine.OutcomeFight:
+		return "H×H Fight"
+	case engine.OutcomeSteal:
+		return "Hawk Steals"
+	case engine.OutcomeShare:
+		return "Share +" + formatCompact(e.Value)
+	case engine.OutcomeCoopMutual:
+		return "C/C Coop"
+	case engine.OutcomeCoopBetrayed:
+		return "C/D Betray"
+	case engine.OutcomeDefectMutual:
+		return "D/D Defect"
+	case engine.OutcomeDominated:
+		return "Win +" + formatCompact(e.Value)
+	case engine.OutcomeTradeDeal:
+		return "$" + formatCompact(e.Value)
+	case engine.OutcomeNoDeal:
+		return "No deal"
+	case engine.OutcomePredation:
+		return "Hunted!"
+	case engine.OutcomeAlarmCall:
+		return "Alarm!"
+	case engine.OutcomeInfect:
+		return "Infected"
+	}
 	switch e.Kind {
 	case engine.EventFood:
 		return "+1 Food"
 	case engine.EventReproduced:
-		return "Reproduced"
+		return "Split"
 	case engine.EventFled:
-		return "Fled"
+		return "Escaped"
 	case engine.EventWarned:
 		return "Warned!"
 	case engine.EventTrade:
-		return "Trade $" + formatCompact(e.Value)
+		return "$" + formatCompact(e.Value)
 	case engine.EventMutated:
 		return "Mutated"
 	case engine.EventInfected:
@@ -140,7 +180,7 @@ func EventLabel(e engine.Event) string {
 	case engine.EventContest:
 		return "Contest"
 	case engine.EventCall:
-		return "Called"
+		return "Alarm!"
 	default:
 		return ""
 	}

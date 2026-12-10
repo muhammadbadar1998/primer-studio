@@ -285,7 +285,16 @@ func (m *Altruism) attack(w *engine.World, predator, target *engine.Agent) {
 		m.calls++
 		ApplyPayoff(caller, -engine.Float(p, "cost", 0.6))
 		caller.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogCall, Other: int32(target.ID)})
-		w.AddEvent(engine.EventCall, caller.X, caller.Y, engine.Float(p, "benefit", 1.5), caller.ID)
+		w.AddRichEvent(engine.Event{
+			Kind:     engine.EventCall,
+			Outcome:  engine.OutcomeAlarmCall,
+			X:        caller.X,
+			Y:        caller.Y,
+			Radius:   engine.Float(p, "detection_radius", 90),
+			Value:    engine.Float(p, "benefit", 1.5),
+			TargetID: caller.ID,
+		})
+		warnedLinks := 0
 		for _, id := range beneficiaries {
 			bi, ok := w.Find(id)
 			if !ok || !w.Agents[bi].Alive {
@@ -294,6 +303,19 @@ func (m *Altruism) attack(w *engine.World, predator, target *engine.Agent) {
 			b := &w.Agents[bi]
 			b.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogWarned, Other: int32(caller.ID)})
 			b.WarnedUntil = w.Tick + 30
+			if warnedLinks < 3 && b.ID != caller.ID {
+				w.AddRichEvent(engine.Event{
+					Kind:     engine.EventWarned,
+					X:        caller.X,
+					Y:        caller.Y,
+					X2:       b.X,
+					Y2:       b.Y,
+					HasLink:  true,
+					TargetID: b.ID,
+					TTL:      45,
+				})
+				warnedLinks++
+			}
 			m.relSum += m.relatedness(caller.ID, b.ID)
 			m.beneficiaryCount++
 		}
@@ -308,9 +330,28 @@ func (m *Altruism) attack(w *engine.World, predator, target *engine.Agent) {
 	}
 	if w.RNG.Float64() < chance {
 		target.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogFled, Other: int32(predator.ID)})
-		w.AddEvent(engine.EventFled, target.X, target.Y, 1, target.ID)
+		w.AddRichEvent(engine.Event{
+			Kind:     engine.EventFled,
+			X:        target.X,
+			Y:        target.Y,
+			X2:       predator.X,
+			Y2:       predator.Y,
+			HasLink:  true,
+			Value:    1,
+			TargetID: target.ID,
+		})
 		return
 	}
+	w.AddRichEvent(engine.Event{
+		Kind:     engine.EventContest,
+		Outcome:  engine.OutcomePredation,
+		X:        predator.X,
+		Y:        predator.Y,
+		X2:       target.X,
+		Y2:       target.Y,
+		HasLink:  true,
+		TargetID: predator.ID,
+	})
 	Kill(w, target, engine.EventDied)
 	m.predDeaths++
 }
@@ -515,6 +556,9 @@ func (m *Altruism) Visual(w *engine.World, a *engine.Agent) engine.AgentVisual {
 	}
 	if a.TagGene == 1 {
 		v.Accessory = engine.AccessoryBeard
+	}
+	if a.WarnedUntil > w.Tick {
+		v.Ring = engine.RingQuarantine
 	}
 	return v
 }

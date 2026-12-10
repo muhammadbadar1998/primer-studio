@@ -245,13 +245,37 @@ func (m *Market) execute(w *engine.World, buyer, seller *engine.Agent) bool {
 		m.ps += ps
 		m.revenue += buyerPays
 		m.taxRevenue += tax
+		buyer.DailyPayoff = price
+		seller.DailyPayoff = price
 		buyer.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogTrade, Other: int32(seller.ID), Value: float32(price)})
 		seller.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogTrade, Other: int32(buyer.ID), Value: float32(price)})
-		w.AddEvent(engine.EventTrade, buyer.X, buyer.Y, price, buyer.ID)
+		w.AddRichEvent(engine.Event{
+			Kind:     engine.EventTrade,
+			Outcome:  engine.OutcomeTradeDeal,
+			X:        buyer.X,
+			Y:        buyer.Y,
+			X2:       seller.X,
+			Y2:       seller.Y,
+			HasLink:  true,
+			Value:    price,
+			TargetID: buyer.ID,
+		})
 		return true
 	}
 	buyer.Bid = clamp(buyer.Bid+step, 0, buyer.WTP)
 	seller.Ask = clamp(seller.Ask-step, seller.MC, math.Max(m.maxWTP, seller.MC))
+	w.AddRichEvent(engine.Event{
+		Kind:     engine.EventTrade,
+		Outcome:  engine.OutcomeNoDeal,
+		X:        buyer.X,
+		Y:        buyer.Y,
+		X2:       seller.X,
+		Y2:       seller.Y,
+		HasLink:  true,
+		Value:    price,
+		TargetID: buyer.ID,
+		TTL:      45,
+	})
 	return false
 }
 
@@ -446,10 +470,19 @@ func (m *Market) DescribeAgent(w *engine.World, a *engine.Agent) engine.AgentInf
 }
 
 func (m *Market) Visual(w *engine.World, a *engine.Agent) engine.AgentVisual {
-	if a.Kind == 0 {
-		return engine.AgentVisual{Role: engine.RolePrimary, Alpha: 1}
+	v := engine.AgentVisual{Role: engine.RolePrimary, Alpha: 1}
+	if a.Kind != 0 {
+		v.Role = engine.RoleSecondary
+		v.Accessory = engine.AccessoryCrown
 	}
-	return engine.AgentVisual{Role: engine.RoleSecondary, Accessory: engine.AccessoryCrown, Alpha: 1}
+	if a.Traded {
+		if a.DailyPayoff > 0 {
+			v.Ring = engine.RingRecovered
+		} else {
+			v.Alpha = 0.58
+		}
+	}
+	return v
 }
 
 func (m *Market) Overlays(w *engine.World) []engine.Overlay {
@@ -492,13 +525,25 @@ func (m *Market) Story(w *engine.World) engine.StageStory {
 	if m.trades > 0 {
 		summary = fmt.Sprintf("%d trades · %d no-deal · avg $%.1f", m.trades, noDeal, m.priceSum/float64(m.trades))
 	}
+	legend := []engine.LegendItem{
+		{Label: "Buyer", Detail: "bids up to willingness to pay (WTP)", Role: engine.RolePrimary, Swatch: engine.SwatchBlob, Count: buyers, HasCount: true},
+		{Label: "Seller", Detail: "asks above marginal cost (MC)", Role: engine.RoleSecondary, Accessory: engine.AccessoryCrown, Swatch: engine.SwatchBlob, Count: sellers, HasCount: true},
+	}
+	if m.trades > 0 {
+		legend = append(legend, engine.LegendItem{
+			Label:    "Traded today",
+			Detail:   "agreed on a price in the plaza",
+			Role:     engine.RoleTertiary,
+			Ring:     engine.RingRecovered,
+			Swatch:   engine.SwatchRing,
+			Count:    m.trades * 2,
+			HasCount: true,
+		})
+	}
 	return engine.StageStory{
 		Phase:   phase,
 		Summary: prefix + summary,
-		Legend: []engine.LegendItem{
-			{Label: "Buyer", Detail: "bids up to willingness to pay (WTP)", Role: engine.RolePrimary, Swatch: engine.SwatchBlob, Count: buyers, HasCount: true},
-			{Label: "Seller", Detail: "asks above marginal cost (MC)", Role: engine.RoleSecondary, Accessory: engine.AccessoryCrown, Swatch: engine.SwatchBlob, Count: sellers, HasCount: true},
-		},
+		Legend:  legend,
 	}
 }
 

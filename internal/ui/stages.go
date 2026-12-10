@@ -53,12 +53,23 @@ func (a *App) drawStages(dst *ebiten.Image) {
 		sw, _ := a.tk.txt.Measure(status, 11, true, false)
 		statusX := float64(stageRect.Max.X) - 10 - sw
 		diagRect := image.Rect(int(statusX)-72, stageRect.Min.Y+2, int(statusX)-6, stageRect.Min.Y+22)
-		moduleMax := float64(diagRect.Min.X) - (float64(stageRect.Min.X) + 34) - 8
+		fxRect := image.Rect(diagRect.Min.X-38, stageRect.Min.Y+2, diagRect.Min.X-4, stageRect.Min.Y+22)
+		moduleMax := float64(fxRect.Min.X) - (float64(stageRect.Min.X) + 34) - 8
 		if moduleMax < 30 {
 			moduleMax = 30
 		}
 		a.tk.txt.Draw(dst, a.tk.txt.Truncate(info.Name, moduleMax, 11, false, false), float64(stageRect.Min.X)+34, float64(stageRect.Min.Y)+5, 11, a.th.Muted, false, false)
 		a.tk.txt.Draw(dst, status, statusX, float64(stageRect.Min.Y)+6, 11, statusClr, true, false)
+		fxStyle := buttonGhost
+		if a.showFX {
+			fxStyle = buttonAccent
+		}
+		if a.tk.button(dst, fmt.Sprintf("stage-fx-%d", i), fxRect, "FX", fxStyle) {
+			a.showFX = !a.showFX
+		}
+		if a.tk.hover(fxRect) {
+			a.tk.noteTooltip("Toggle interaction arcs & event badges (E).")
+		}
 		diagStyle := buttonGhost
 		if a.debugHUD {
 			diagStyle = buttonAccent
@@ -135,8 +146,10 @@ func (a *App) drawStages(dst *ebiten.Image) {
 				render.DrawOverlays(stageDst, a.th, a.tk.txt, s.cam, m.Overlays(w))
 				a.food.Draw(stageDst, a.th, s.cam, w)
 				s.arena.DrawAgents(stageDst, a.th, a.tk.txt, s.cam, w, m, s.selectedID, s.hoverID, a.showSense)
-				a.effects.Draw(stageDst, a.th, s.cam, w)
-				render.DrawEvents(stageDst, a.th, a.tk.txt, s.cam, w, s.selectedID, s.hoverID)
+				if a.showFX {
+					a.effects.Draw(stageDst, a.th, s.cam, w)
+				}
+				render.DrawEvents(stageDst, a.th, a.tk.txt, s.cam, w, s.selectedID, s.hoverID, a.speed, a.showFX)
 			}
 
 			stats.day = w.Day

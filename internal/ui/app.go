@@ -107,6 +107,7 @@ type App struct {
 	analyticsTab      string
 	inspectorOpen     bool
 	legendOpen        bool
+	showFX            bool
 	debugHUD          bool
 	showSense         bool
 
@@ -187,6 +188,7 @@ func NewApp() *App {
 		sidebarCollapsed:  false,
 		analyticsExpanded: false,
 		legendOpen:        true,
+		showFX:            true,
 	}
 	a.tk = newToolkit(a.txt)
 	if p, err := storage.NewProvider(); err != nil {
@@ -414,6 +416,8 @@ func (a *App) handleShortcuts(in Input) {
 		a.inspectorOpen = !a.inspectorOpen
 	case just(ebiten.KeyL):
 		a.legendOpen = !a.legendOpen
+	case just(ebiten.KeyE):
+		a.showFX = !a.showFX
 	case just(ebiten.KeyT):
 		a.toggleTheme()
 	case just(ebiten.KeyF3):

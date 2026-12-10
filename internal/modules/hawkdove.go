@@ -210,7 +210,14 @@ func (m *HawkDove) Step(w *engine.World) {
 			half := engine.Float(p, "v", 2) / 2
 			ApplyPayoff(a, half)
 			a.FoodEatenToday += half
-			w.AddEvent(engine.EventContest, f.X, f.Y, half, a.ID)
+			w.AddRichEvent(engine.Event{
+				Kind:     engine.EventContest,
+				Outcome:  engine.OutcomeShare,
+				X:        f.X,
+				Y:        f.Y,
+				Value:    half,
+				TargetID: a.ID,
+			})
 			a.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogContest, Other: int32(f.ID), Value: float32(half)})
 			f.Amount -= half
 			if f.Amount <= 0.001 {
@@ -288,7 +295,33 @@ func (m *HawkDove) resolve(w *engine.World, a, b *engine.Agent, f *engine.FoodIt
 	b.LastOpponent = a.ID
 	a.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogContest, Other: int32(b.ID), Value: float32(pa)})
 	b.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogContest, Other: int32(a.ID), Value: float32(pb)})
-	w.AddEvent(engine.EventContest, f.X, f.Y, pa, a.ID)
+	aHawk, bHawk := a.Strategy == 0, b.Strategy == 0
+	ev := engine.Event{
+		Kind:     engine.EventContest,
+		X:        a.X,
+		Y:        a.Y,
+		X2:       b.X,
+		Y2:       b.Y,
+		HasLink:  true,
+		Value:    pa,
+		TargetID: a.ID,
+	}
+	switch {
+	case aHawk && bHawk:
+		ev.Outcome = engine.OutcomeFight
+	case aHawk && !bHawk:
+		ev.Outcome = engine.OutcomeSteal
+		ev.Value = pa
+	case !aHawk && bHawk:
+		ev.Outcome = engine.OutcomeSteal
+		ev.X, ev.Y = b.X, b.Y
+		ev.X2, ev.Y2 = a.X, a.Y
+		ev.Value = pb
+		ev.TargetID = b.ID
+	default:
+		ev.Outcome = engine.OutcomeShare
+	}
+	w.AddRichEvent(ev)
 	f.Resolved = true
 	f.Amount = 0
 	f.ClaimA = 0

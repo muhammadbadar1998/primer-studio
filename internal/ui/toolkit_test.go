@@ -191,3 +191,21 @@ func TestKeyLTogglesLegend(t *testing.T) {
 		t.Fatal("KeyL did not reopen legend")
 	}
 }
+
+func TestKeyETogglesFX(t *testing.T) {
+	a := &App{
+		th:     render.DarkTheme(),
+		tk:     newToolkit(nil),
+		showFX: true,
+	}
+	a.sides[0] = &side{eng: testEngine(t, engine.ModuleNatural, 1), label: "A", scrubbed: -1}
+
+	a.handleShortcuts(Input{JustKeys: map[ebiten.Key]bool{ebiten.KeyE: true}})
+	if a.showFX {
+		t.Fatal("KeyE did not disable FX")
+	}
+	a.handleShortcuts(Input{JustKeys: map[ebiten.Key]bool{ebiten.KeyE: true}})
+	if !a.showFX {
+		t.Fatal("KeyE did not re-enable FX")
+	}
+}
