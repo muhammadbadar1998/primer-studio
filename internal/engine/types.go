@@ -563,6 +563,7 @@ const (
 	ChartMarket
 	ChartEpidemic
 	ChartAltruism
+	ChartHawkDove
 )
 
 type ChartSpec struct {

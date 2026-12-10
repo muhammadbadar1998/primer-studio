@@ -145,6 +145,37 @@ func TestEpidemicDeterministic(t *testing.T) {
 	}
 }
 
+func TestEpidemicQuarantineSpreadsAgentsAndAges(t *testing.T) {
+	w := engine.NewWorld(600, 100, engine.NewRNG(8))
+	m := epidemicModule(t, engine.Params{"beta": 0.4, "quarantine": true, "quarantine_delay": 0, "distancing": 0.0})
+	w.AddAgent(engine.Agent{Alive: true, InfectionState: StateI, InfectedTick: 0, InfectiousUntil: 1000, X: 100, Y: 100})
+	w.AddAgent(engine.Agent{Alive: true, InfectionState: StateI, InfectedTick: 0, InfectiousUntil: 1000, X: 110, Y: 100})
+	m.Step(w)
+	a, b := &w.Agents[0], &w.Agents[1]
+	if !a.Quarantined || !b.Quarantined {
+		t.Fatal("agents not quarantined")
+	}
+	if a.X == b.X && a.Y == b.Y {
+		t.Fatalf("quarantined agents stacked at identical coordinates (%.1f, %.1f)", a.X, a.Y)
+	}
+	for i, ag := range []*engine.Agent{a, b} {
+		if ag.X < w.Bounds-95 || ag.X > w.Bounds-15 || ag.Y < 15 || ag.Y > 95 {
+			t.Fatalf("quarantined agent %d outside quarantine zone: (%.1f, %.1f)", i, ag.X, ag.Y)
+		}
+	}
+	m.EndDay(w)
+	if a.AgeDays != 1 || b.AgeDays != 1 {
+		t.Fatalf("EndDay did not increment AgeDays: %d, %d", a.AgeDays, b.AgeDays)
+	}
+
+	r0None := m.Telemetry(w).Epidemic.R0
+	_ = m.SetParams(engine.Params{"beta": 0.4, "quarantine": true, "quarantine_delay": 0, "distancing": 0.5})
+	r0Half := m.Telemetry(w).Epidemic.R0
+	if math.Abs(r0Half-r0None*0.5) > 1e-9 {
+		t.Fatalf("distancing=0.5 R0=%v, want %v", r0Half, r0None*0.5)
+	}
+}
+
 func TestEpidemicDeathCountSurvivesCompaction(t *testing.T) {
 	w := engine.NewWorld(600, 100, engine.NewRNG(5))
 	m := epidemicModule(t, engine.Params{"beta": 0.0, "cfr": 1.0})

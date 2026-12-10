@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"sort"
 	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -22,6 +23,7 @@ const (
 	tabMarket     = "market"
 	tabEpidemic   = "epidemic"
 	tabAltruism   = "altruism"
+	tabHawkDove   = "hawk_dove"
 )
 
 type analyticsTab struct {
@@ -134,6 +136,8 @@ func (a *App) drawAnalytics(dst *ebiten.Image) {
 			a.chartEpidemic(a.chartBuf, local, s)
 		case tabAltruism:
 			a.chartAltruism(a.chartBuf, local, s)
+		case tabHawkDove:
+			a.chartHawkDove(a.chartBuf, local, s)
 		default:
 			a.drawEmpty(a.chartBuf, local, "No chart for this tab.")
 		}
@@ -213,6 +217,8 @@ func chartKey(kind engine.ChartKind) string {
 		return tabEpidemic
 	case engine.ChartAltruism:
 		return tabAltruism
+	case engine.ChartHawkDove:
+		return tabHawkDove
 	default:
 		return ""
 	}
@@ -271,27 +277,40 @@ func (a *App) chartPopulation(dst *ebiten.Image, content image.Rectangle, s *sid
 		a.drawEmpty(dst, content, "Run a day to collect population telemetry.")
 		return
 	}
-	idx := chartmath.Downsample(len(days), 700)
+	p := chartPlot(content)
+	buckets := max(80, int(p.W)/2)
+	idx := chartmath.DownsampleMinMaxFunc(len(days), buckets, func(i int) float64 {
+		return float64(days[i].Population)
+	})
 	ds := pickDays(days, idx)
 	series := groupSeries(ds, a.th)
 	xs := dayNumbers(ds)
 	maxY := stackedMax(series)
+
+	var bds []engine.Telemetry
+	var btotals []float64
+	var bxs []int
+	if a.split && a.sides[1] != nil {
+		bDays := a.telemetryDays(a.sides[1])
+		if len(bDays) > 1 {
+			bIdx := chartmath.DownsampleMinMaxFunc(len(bDays), buckets, func(i int) float64 {
+				return float64(bDays[i].Population)
+			})
+			bds = pickDays(bDays, bIdx)
+			btotals = totalSeries(bds)
+			bxs = dayNumbers(bds)
+			maxY = math.Max(maxY, maxValues(btotals))
+		}
+	}
 	maxY *= 1.08
-	p := chartPlot(content)
+
 	a.chartHeader(dst, content, "Population by group", series)
 	render.DrawFrame(dst, a.th, a.tk.txt, p, "", "Day", "", float64(xs[0]), float64(xs[len(xs)-1]), 0, maxY)
 	clip := plotClip(dst, p)
 	render.DrawStackedAreas(clip, a.th, a.tk.txt, p, xs, series, float64(xs[len(xs)-1]))
-	if a.split && a.sides[1] != nil {
-		bDays := a.telemetryDays(a.sides[1])
-		if len(bDays) > 1 {
-			bIdx := chartmath.Downsample(len(bDays), 700)
-			bds := pickDays(bDays, bIdx)
-			btotals := totalSeries(bds)
-			bxs := dayNumbers(bds)
-			render.DrawSeries(clip, p, zipPoints(bxs, btotals), float64(xs[0]), float64(xs[len(xs)-1]), 0, maxY, a.th.Role(engine.RoleSecondary), 1.6, true)
-			a.tk.txt.Draw(dst, a.sides[1].label, float64(p.X)+p.W-60, p.Y-14, 9, a.th.Role(engine.RoleSecondary), true, false)
-		}
+	if len(bds) > 1 {
+		render.DrawSeries(clip, p, zipPoints(bxs, btotals), float64(xs[0]), float64(xs[len(xs)-1]), 0, maxY, a.th.Role(engine.RoleSecondary), 1.6, true)
+		a.tk.txt.Draw(dst, a.sides[1].label, float64(p.X)+p.W-60, p.Y-14, 9, a.th.Role(engine.RoleSecondary), true, false)
 	}
 }
 
@@ -511,12 +530,18 @@ func (a *App) chartMarket(dst *ebiten.Image, content image.Rectangle, s *side) {
 		a.drawEmpty(dst, content, "Run a day to collect market telemetry.")
 		return
 	}
-	price := metricSeries(days, "price")
-	eq := metricSeries(days, "eq_price")
-	xs := make([]int, len(days))
-	for i, t := range days {
-		xs[i] = t.Day
-	}
+	leftW := float64(content.Dx()) * 0.54
+	pricePlot := render.Plot{X: float64(content.Min.X) + 46, Y: float64(content.Min.Y) + 26, W: leftW - 62, H: float64(content.Dy()) - 48}
+	buckets := max(80, int(pricePlot.W)/2)
+	idx := chartmath.DownsampleMinMaxFunc(len(days), buckets, func(i int) float64 {
+		v, _ := days[i].Value("price")
+		return v
+	})
+	ds := pickDays(days, idx)
+	price := metricSeries(ds, "price")
+	eq := metricSeries(ds, "eq_price")
+	xs := dayNumbers(ds)
+
 	maxY := 1.0
 	for i := range price {
 		maxY = math.Max(maxY, math.Max(price[i], eq[i]))
@@ -525,46 +550,41 @@ func (a *App) chartMarket(dst *ebiten.Image, content image.Rectangle, s *side) {
 	ceiling := engine.Float(params, "price_ceiling", 0)
 	floor := engine.Float(params, "price_floor", 0)
 	maxY = math.Max(maxY, math.Max(ceiling, floor))
+
+	var bPrice []float64
+	var bxs []int
+	if a.split && a.sides[1] != nil {
+		bDays := a.telemetryDays(a.sides[1])
+		if len(bDays) > 1 {
+			bIdx := chartmath.DownsampleMinMaxFunc(len(bDays), buckets, func(i int) float64 {
+				v, _ := bDays[i].Value("price")
+				return v
+			})
+			bds := pickDays(bDays, bIdx)
+			bPrice = metricSeries(bds, "price")
+			bxs = dayNumbers(bds)
+			maxY = math.Max(maxY, maxValues(bPrice))
+		}
+	}
 	maxY *= 1.1
 
-	leftW := float64(content.Dx()) * 0.56
-	pricePlot := render.Plot{X: float64(content.Min.X) + 46, Y: float64(content.Min.Y) + 26, W: leftW - 62, H: float64(content.Dy()) - 48}
 	a.tk.txt.Draw(dst, "Price convergence", float64(content.Min.X)+8, float64(content.Min.Y)+2, 13, a.th.Text, true, false)
 	render.DrawFrame(dst, a.th, a.tk.txt, pricePlot, "", "Day", "", float64(xs[0]), float64(xs[len(xs)-1]), 0, maxY)
 	clip := plotClip(dst, pricePlot)
-	points := make([]render.Pt, len(xs))
-	for i := range xs {
-		points[i] = render.Pt{X: float64(xs[i]), Y: price[i]}
-	}
-	render.DrawSeries(clip, pricePlot, points, float64(xs[0]), float64(xs[len(xs)-1]), 0, maxY, a.th.Accent, 1.8, false)
-	eqPoints := make([]render.Pt, len(xs))
-	for i := range xs {
-		eqPoints[i] = render.Pt{X: float64(xs[i]), Y: eq[i]}
-	}
-	render.DrawSeries(clip, pricePlot, eqPoints, float64(xs[0]), float64(xs[len(xs)-1]), 0, maxY, a.th.Muted, 1.2, true)
+	render.DrawSeries(clip, pricePlot, zipPoints(xs, price), float64(xs[0]), float64(xs[len(xs)-1]), 0, maxY, a.th.Accent, 1.8, false)
+	render.DrawSeries(clip, pricePlot, zipPoints(xs, eq), float64(xs[0]), float64(xs[len(xs)-1]), 0, maxY, a.th.Muted, 1.2, true)
 	if ceiling > 0 {
 		render.DrawReferenceLine(dst, a.th, a.tk.txt, pricePlot, ceiling, 0, maxY, a.th.Role(engine.RoleAlert), "ceiling")
 	}
 	if floor > 0 {
 		render.DrawReferenceLine(dst, a.th, a.tk.txt, pricePlot, floor, 0, maxY, a.th.Role(engine.RoleTertiary), "floor")
 	}
-	if a.split && a.sides[1] != nil {
-		bDays := a.telemetryDays(a.sides[1])
-		if len(bDays) > 1 {
-			bPrice := metricSeries(bDays, "price")
-			bxs := make([]int, len(bDays))
-			for i, t := range bDays {
-				bxs[i] = t.Day
-			}
-			bPoints := make([]render.Pt, len(bxs))
-			for i := range bxs {
-				bPoints[i] = render.Pt{X: float64(bxs[i]), Y: bPrice[i]}
-			}
-			render.DrawSeries(clip, pricePlot, bPoints, float64(xs[0]), float64(xs[len(xs)-1]), 0, maxY, a.th.Role(engine.RoleSecondary), 1.4, true)
-		}
+	if len(bPrice) > 1 {
+		render.DrawSeries(clip, pricePlot, zipPoints(bxs, bPrice), float64(xs[0]), float64(xs[len(xs)-1]), 0, maxY, a.th.Role(engine.RoleSecondary), 1.4, true)
 	}
 
 	rightX := float64(content.Min.X) + leftW + 18
+	rightW := float64(content.Max.X) - rightX
 	a.tk.txt.Draw(dst, "Surplus at end of day", rightX, float64(content.Min.Y)+2, 13, a.th.Text, true, false)
 	if !ok || latest.Market == nil {
 		a.tk.txt.Draw(dst, "No trade outcomes yet.", rightX, float64(content.Min.Y)+30, 10, a.th.Muted, false, false)
@@ -588,9 +608,13 @@ func (a *App) chartMarket(dst *ebiten.Image, content image.Rectangle, s *side) {
 	if total <= 0 {
 		total = 1
 	}
-	barW := float64(content.Max.X) - rightX
-	barY := float64(content.Min.Y) + 40
-	barH := 20.0
+	showCurves := content.Dy() >= 200 && rightW >= 240
+	barW := rightW
+	if showCurves {
+		barW = math.Min(155, rightW*0.42)
+	}
+	barY := float64(content.Min.Y) + 32
+	barH := 18.0
 	x := rightX
 	for _, part := range parts {
 		w := math.Max(0, part.value) / total * barW
@@ -599,15 +623,73 @@ func (a *App) chartMarket(dst *ebiten.Image, content image.Rectangle, s *side) {
 		}
 		x += w
 	}
-	y := barY + 30
+	y := barY + 26
 	for _, part := range parts {
 		render.Dot(dst, rightX+4, y+5, 3.5, part.clr)
 		a.tk.txt.Draw(dst, fmt.Sprintf("%s  %s", part.label, formatFloat(part.value)), rightX+13, y, 10, a.th.Muted, false, false)
-		y += 17
+		y += 16
 	}
-	a.tk.txt.Draw(dst, fmt.Sprintf("Volume %.0f of %.0f", m.Volume, m.EquilibriumQuantity), rightX, y+4, 10, a.th.Text, false, true)
-	a.tk.txt.Draw(dst, fmt.Sprintf("Equilibrium price %s", formatFloat(m.EquilibriumPrice)), rightX, y+20, 10, a.th.Muted, false, true)
-	a.tk.txt.Draw(dst, fmt.Sprintf("Revenue %s", formatFloat(m.Revenue)), rightX, y+36, 10, a.th.Muted, false, true)
+	a.tk.txt.Draw(dst, fmt.Sprintf("Vol %.0f / %.0f", m.Volume, m.EquilibriumQuantity), rightX, y+4, 10, a.th.Text, false, true)
+	a.tk.txt.Draw(dst, fmt.Sprintf("Eq P %s", formatFloat(m.EquilibriumPrice)), rightX, y+20, 10, a.th.Muted, false, true)
+	a.tk.txt.Draw(dst, fmt.Sprintf("Rev %s", formatFloat(m.Revenue)), rightX, y+36, 10, a.th.Muted, false, true)
+
+	if showCurves {
+		a.drawMarketCurves(dst, s, rightX+barW+36, float64(content.Min.Y)+26, float64(content.Max.X)-(rightX+barW+36)-8, float64(content.Dy())-48, m, ceiling, floor)
+	}
+}
+
+func (a *App) drawMarketCurves(dst *ebiten.Image, s *side, x, y, w, h float64, m *engine.MarketTelemetry, ceiling, floor float64) {
+	if w < 60 || h < 60 {
+		return
+	}
+	var wtp, mc []float64
+	a.viewWorld(s, func(world *engine.World, _ engine.Module, _ *engine.History) {
+		for i := range world.Agents {
+			ag := &world.Agents[i]
+			if !ag.Alive {
+				continue
+			}
+			if ag.Kind == 0 {
+				wtp = append(wtp, ag.WTP)
+			} else {
+				mc = append(mc, ag.MC)
+			}
+		}
+	})
+	if len(wtp) == 0 || len(mc) == 0 {
+		return
+	}
+	sort.Sort(sort.Reverse(sort.Float64Slice(wtp)))
+	sort.Float64s(mc)
+	maxQ := float64(max(len(wtp), len(mc)))
+	maxP := math.Max(wtp[0], mc[len(mc)-1])
+	maxP = math.Max(maxP, math.Max(ceiling, floor)) * 1.08
+	if maxP <= 0 {
+		maxP = 1
+	}
+	plot := render.Plot{X: x, Y: y, W: w, H: h}
+	a.tk.txt.Draw(dst, "Supply & demand", x, y-22, 11, a.th.Text, true, false)
+	render.DrawFrame(dst, a.th, a.tk.txt, plot, "", "Q", "", 0, maxQ, 0, maxP)
+	dPts := make([]render.Pt, len(wtp))
+	for i, v := range wtp {
+		dPts[i] = render.Pt{X: float64(i + 1), Y: v}
+	}
+	sPts := make([]render.Pt, len(mc))
+	for i, v := range mc {
+		sPts[i] = render.Pt{X: float64(i + 1), Y: v}
+	}
+	clip := plotClip(dst, plot)
+	render.DrawSeries(clip, plot, dPts, 0, maxQ, 0, maxP, a.th.Role(engine.RolePrimary), 1.6, false)
+	render.DrawSeries(clip, plot, sPts, 0, maxQ, 0, maxP, a.th.Role(engine.RoleTertiary), 1.6, false)
+	if ceiling > 0 {
+		render.DrawReferenceLine(dst, a.th, a.tk.txt, plot, ceiling, 0, maxP, a.th.Role(engine.RoleAlert), "")
+	}
+	if floor > 0 {
+		render.DrawReferenceLine(dst, a.th, a.tk.txt, plot, floor, 0, maxP, a.th.Role(engine.RoleYellow), "")
+	}
+	if m.EquilibriumQuantity > 0 {
+		render.Dot(clip, plot.XOf(m.EquilibriumQuantity, 0, maxQ), plot.YOf(m.EquilibriumPrice, 0, maxP), 4, a.th.Accent)
+	}
 }
 
 func (a *App) chartEpidemic(dst *ebiten.Image, content image.Rectangle, s *side) {
@@ -616,7 +698,14 @@ func (a *App) chartEpidemic(dst *ebiten.Image, content image.Rectangle, s *side)
 		a.drawEmpty(dst, content, "Run a day to collect epidemic telemetry.")
 		return
 	}
-	series := fixedGroupSeries(days, []fixedGroup{
+	upperH := float64(content.Dy()) * 0.56
+	top := render.Plot{X: float64(content.Min.X) + 46, Y: float64(content.Min.Y) + 26, W: float64(content.Dx()) - 62, H: upperH - 26}
+	buckets := max(80, int(top.W)/2)
+	topIdx := chartmath.DownsampleMinMaxFunc(len(days), buckets, func(i int) float64 {
+		return float64(days[i].Group("i"))
+	})
+	topDs := pickDays(days, topIdx)
+	series := fixedGroupSeries(topDs, []fixedGroup{
 		{"s", "Susceptible", engine.RolePrimary},
 		{"e", "Exposed", engine.RoleYellow},
 		{"i", "Infectious", engine.RoleAlert},
@@ -628,45 +717,47 @@ func (a *App) chartEpidemic(dst *ebiten.Image, content image.Rectangle, s *side)
 		return
 	}
 	maxY := stackedMax(series) * 1.08
-	xs := make([]int, len(days))
-	for i, t := range days {
-		xs[i] = t.Day
-	}
-	upperH := float64(content.Dy()) * 0.56
-	top := render.Plot{X: float64(content.Min.X) + 46, Y: float64(content.Min.Y) + 26, W: float64(content.Dx()) - 62, H: upperH - 26}
+	xsTop := dayNumbers(topDs)
 	a.chartHeader(dst, content, "Compartments", series)
-	render.DrawFrame(dst, a.th, a.tk.txt, top, "", "Day", "", float64(xs[0]), float64(xs[len(xs)-1]), 0, maxY)
-	render.DrawStackedAreas(plotClip(dst, top), a.th, a.tk.txt, top, xs, series, float64(xs[len(xs)-1]))
+	render.DrawFrame(dst, a.th, a.tk.txt, top, "", "Day", "", float64(xsTop[0]), float64(xsTop[len(xsTop)-1]), 0, maxY)
+	render.DrawStackedAreas(plotClip(dst, top), a.th, a.tk.txt, top, xsTop, series, float64(xsTop[len(xsTop)-1]))
 
-	rt := metricSeries(days, "rt")
 	bottom := render.Plot{X: float64(content.Min.X) + 46, Y: float64(content.Min.Y) + upperH + 20, W: float64(content.Dx()) - 62, H: float64(content.Dy()) - upperH - 44}
 	if bottom.H > 30 {
+		rtIdx := chartmath.DownsampleMinMaxFunc(len(days), buckets, func(i int) float64 {
+			v, _ := days[i].Value("rt")
+			return v
+		})
+		rtDs := pickDays(days, rtIdx)
+		rt := metricSeries(rtDs, "rt")
+		xsRt := dayNumbers(rtDs)
 		maxRt := 1.2
 		for _, v := range rt {
 			maxRt = math.Max(maxRt, v*1.1)
 		}
-		render.DrawFrame(dst, a.th, a.tk.txt, bottom, "", "Day", "", float64(xs[0]), float64(xs[len(xs)-1]), 0, maxRt)
-		clip := plotClip(dst, bottom)
-		points := make([]render.Pt, len(xs))
-		for i := range xs {
-			points[i] = render.Pt{X: float64(xs[i]), Y: rt[i]}
-		}
-		render.DrawSeries(clip, bottom, points, float64(xs[0]), float64(xs[len(xs)-1]), 0, maxRt, a.th.Role(engine.RoleSecondary), 1.6, false)
-		render.DrawReferenceLine(dst, a.th, a.tk.txt, bottom, 1, 0, maxRt, a.th.Role(engine.RoleAlert), "threshold")
+		var bRt []float64
+		var bxs []int
 		if a.split && a.sides[1] != nil {
 			bDays := a.telemetryDays(a.sides[1])
 			if len(bDays) > 1 {
-				bRt := metricSeries(bDays, "rt")
-				bxs := make([]int, len(bDays))
-				for i, t := range bDays {
-					bxs[i] = t.Day
+				bIdx := chartmath.DownsampleMinMaxFunc(len(bDays), buckets, func(i int) float64 {
+					v, _ := bDays[i].Value("rt")
+					return v
+				})
+				bds := pickDays(bDays, bIdx)
+				bRt = metricSeries(bds, "rt")
+				bxs = dayNumbers(bds)
+				for _, v := range bRt {
+					maxRt = math.Max(maxRt, v*1.1)
 				}
-				bPoints := make([]render.Pt, len(bxs))
-				for i := range bxs {
-					bPoints[i] = render.Pt{X: float64(bxs[i]), Y: bRt[i]}
-				}
-				render.DrawSeries(clip, bottom, bPoints, float64(xs[0]), float64(xs[len(xs)-1]), 0, maxRt, a.th.Role(engine.RoleSecondary), 1.2, true)
 			}
+		}
+		render.DrawFrame(dst, a.th, a.tk.txt, bottom, "", "Day", "", float64(xsRt[0]), float64(xsRt[len(xsRt)-1]), 0, maxRt)
+		clip := plotClip(dst, bottom)
+		render.DrawSeries(clip, bottom, zipPoints(xsRt, rt), float64(xsRt[0]), float64(xsRt[len(xsRt)-1]), 0, maxRt, a.th.Role(engine.RoleSecondary), 1.6, false)
+		render.DrawReferenceLine(dst, a.th, a.tk.txt, bottom, 1, 0, maxRt, a.th.Role(engine.RoleAlert), "threshold")
+		if len(bRt) > 1 {
+			render.DrawSeries(clip, bottom, zipPoints(bxs, bRt), float64(xsRt[0]), float64(xsRt[len(xsRt)-1]), 0, maxRt, a.th.Role(engine.RoleSecondary), 1.2, true)
 		}
 	}
 }
@@ -677,7 +768,14 @@ func (a *App) chartAltruism(dst *ebiten.Image, content image.Rectangle, s *side)
 		a.drawEmpty(dst, content, "Run a day to collect altruism telemetry.")
 		return
 	}
-	series := fixedGroupSeries(days, []fixedGroup{
+	upperH := float64(content.Dy()) * 0.54
+	top := render.Plot{X: float64(content.Min.X) + 46, Y: float64(content.Min.Y) + 26, W: float64(content.Dx()) - 62, H: upperH - 26}
+	buckets := max(80, int(top.W)/2)
+	topIdx := chartmath.DownsampleMinMaxFunc(len(days), buckets, func(i int) float64 {
+		return float64(days[i].Group("altruist"))
+	})
+	topDs := pickDays(days, topIdx)
+	series := fixedGroupSeries(topDs, []fixedGroup{
 		{"altruist", "Altruists", engine.RoleTertiary},
 		{"selfish", "Selfish", engine.RoleNeutral},
 		{"beards", "Beards", engine.RoleYellow},
@@ -688,28 +786,75 @@ func (a *App) chartAltruism(dst *ebiten.Image, content image.Rectangle, s *side)
 		return
 	}
 	maxY := stackedMax(series) * 1.08
-	xs := make([]int, len(days))
-	for i, t := range days {
-		xs[i] = t.Day
-	}
-	upperH := float64(content.Dy()) * 0.54
-	top := render.Plot{X: float64(content.Min.X) + 46, Y: float64(content.Min.Y) + 26, W: float64(content.Dx()) - 62, H: upperH - 26}
+	xsTop := dayNumbers(topDs)
 	a.chartHeader(dst, content, "Altruists and signal bearers", series)
-	render.DrawFrame(dst, a.th, a.tk.txt, top, "", "Day", "", float64(xs[0]), float64(xs[len(xs)-1]), 0, maxY)
-	render.DrawStackedAreas(plotClip(dst, top), a.th, a.tk.txt, top, xs, series, float64(xs[len(xs)-1]))
+	render.DrawFrame(dst, a.th, a.tk.txt, top, "", "Day", "", float64(xsTop[0]), float64(xsTop[len(xsTop)-1]), 0, maxY)
+	render.DrawStackedAreas(plotClip(dst, top), a.th, a.tk.txt, top, xsTop, series, float64(xsTop[len(xsTop)-1]))
 
-	ham := metricSeries(days, "hamilton")
-	lo, hi := chartmath.FitRange(minValues(ham), maxValues(ham))
 	bottom := render.Plot{X: float64(content.Min.X) + 46, Y: float64(content.Min.Y) + upperH + 20, W: float64(content.Dx()) - 62, H: float64(content.Dy()) - upperH - 44}
 	if bottom.H > 30 {
-		render.DrawFrame(dst, a.th, a.tk.txt, bottom, "", "Day", "", float64(xs[0]), float64(xs[len(xs)-1]), lo, hi)
+		hamIdx := chartmath.DownsampleMinMaxFunc(len(days), buckets, func(i int) float64 {
+			v, _ := days[i].Value("hamilton")
+			return v
+		})
+		hamDs := pickDays(days, hamIdx)
+		ham := metricSeries(hamDs, "hamilton")
+		xsHam := dayNumbers(hamDs)
+		lo, hi := chartmath.FitRange(minValues(ham), maxValues(ham))
+		render.DrawFrame(dst, a.th, a.tk.txt, bottom, "", "Day", "", float64(xsHam[0]), float64(xsHam[len(xsHam)-1]), lo, hi)
 		clip := plotClip(dst, bottom)
-		points := make([]render.Pt, len(xs))
-		for i := range xs {
-			points[i] = render.Pt{X: float64(xs[i]), Y: ham[i]}
-		}
-		render.DrawSeries(clip, bottom, points, float64(xs[0]), float64(xs[len(xs)-1]), lo, hi, a.th.Role(engine.RolePrimary), 1.6, false)
+		render.DrawSeries(clip, bottom, zipPoints(xsHam, ham), float64(xsHam[0]), float64(xsHam[len(xsHam)-1]), lo, hi, a.th.Role(engine.RolePrimary), 1.6, false)
 		render.DrawReferenceLine(dst, a.th, a.tk.txt, bottom, 0, lo, hi, a.th.Muted, "zero")
+	}
+}
+
+func (a *App) chartHawkDove(dst *ebiten.Image, content image.Rectangle, s *side) {
+	days := a.telemetryDays(s)
+	if len(days) < 2 {
+		a.drawEmpty(dst, content, "Run a day to collect Hawk-Dove telemetry.")
+		return
+	}
+	p := chartPlot(content)
+	buckets := max(80, int(p.W)/2)
+	idx := chartmath.DownsampleMinMaxFunc(len(days), buckets, func(i int) float64 {
+		v, _ := days[i].Value("hawk_share")
+		return v
+	})
+	ds := pickDays(days, idx)
+	hawkShare := metricSeries(ds, "hawk_share")
+	ess := metricSeries(ds, "ess")
+	vc := metricSeries(ds, "vc")
+	xs := dayNumbers(ds)
+
+	legend := []render.Series{
+		{Label: "Hawk share", Color: a.th.Role(engine.RoleAlert)},
+		{Label: "Matrix ESS", Color: a.th.Accent},
+		{Label: "V/C ref", Color: a.th.Role(engine.RoleYellow)},
+	}
+	var bShare []float64
+	var bxs []int
+	if a.split && a.sides[1] != nil {
+		bDays := a.telemetryDays(a.sides[1])
+		if len(bDays) > 1 {
+			bIdx := chartmath.DownsampleMinMaxFunc(len(bDays), buckets, func(i int) float64 {
+				v, _ := bDays[i].Value("hawk_share")
+				return v
+			})
+			bds := pickDays(bDays, bIdx)
+			bShare = metricSeries(bds, "hawk_share")
+			bxs = dayNumbers(bds)
+			legend = append(legend, render.Series{Label: a.sides[1].label, Color: a.th.Role(engine.RoleSecondary)})
+		}
+	}
+
+	a.chartHeader(dst, content, "Hawk-Dove equilibrium", legend)
+	render.DrawFrame(dst, a.th, a.tk.txt, p, "", "Day", "", float64(xs[0]), float64(xs[len(xs)-1]), 0, 1)
+	clip := plotClip(dst, p)
+	render.DrawSeries(clip, p, zipPoints(xs, vc), float64(xs[0]), float64(xs[len(xs)-1]), 0, 1, a.th.Role(engine.RoleYellow), 1.2, true)
+	render.DrawSeries(clip, p, zipPoints(xs, ess), float64(xs[0]), float64(xs[len(xs)-1]), 0, 1, a.th.Accent, 1.4, true)
+	render.DrawSeries(clip, p, zipPoints(xs, hawkShare), float64(xs[0]), float64(xs[len(xs)-1]), 0, 1, a.th.Role(engine.RoleAlert), 1.8, false)
+	if len(bShare) > 1 {
+		render.DrawSeries(clip, p, zipPoints(bxs, bShare), float64(xs[0]), float64(xs[len(xs)-1]), 0, 1, a.th.Role(engine.RoleSecondary), 1.5, true)
 	}
 }
 

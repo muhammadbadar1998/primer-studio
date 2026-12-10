@@ -89,13 +89,14 @@ func TestAnalyticsTabsDeduplicateModuleCharts(t *testing.T) {
 		{Kind: engine.ChartSimplex, Title: "Simplex"},
 		{Kind: engine.ChartSimplex, Title: "Duplicate simplex"},
 		{Kind: engine.ChartAltruism, Title: "Altruism"},
+		{Kind: engine.ChartHawkDove, Title: "Hawk-Dove"},
 	}
 	tabs := buildAnalyticsTabs(charts)
 	keys := make([]string, len(tabs))
 	for i, tab := range tabs {
 		keys[i] = tab.key
 	}
-	want := []string{tabPopulation, tabTraits, tabScatter, tabFormulas, tabSimplex, tabAltruism}
+	want := []string{tabPopulation, tabTraits, tabScatter, tabFormulas, tabSimplex, tabAltruism, tabHawkDove}
 	if strings.Join(keys, ",") != strings.Join(want, ",") {
 		t.Fatalf("tabs = %v, want %v", keys, want)
 	}

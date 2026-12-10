@@ -144,3 +144,24 @@ func TestMarketDeterministic(t *testing.T) {
 		t.Fatal("negative DWL")
 	}
 }
+
+func TestMarketSellerSteeredOncePerTick(t *testing.T) {
+	w := engine.NewWorld(600, 100, engine.NewRNG(7))
+	m := NewMarket()
+	bi := w.AddAgent(engine.Agent{Kind: 0, X: 50, Y: 50, HomeX: 300, HomeY: 300, WTP: 30, Bid: 25})
+	si := w.AddAgent(engine.Agent{Kind: 1, X: 550, Y: 550, HomeX: 300, HomeY: 300, MC: 10, Ask: 15})
+	w.Agents[bi].Partner = w.Agents[si].ID
+	w.Agents[si].Partner = w.Agents[bi].ID
+
+	bx0, by0 := w.Agents[bi].X, w.Agents[bi].Y
+	sx0, sy0 := w.Agents[si].X, w.Agents[si].Y
+	m.Step(w)
+	bDist := math.Hypot(w.Agents[bi].X-bx0, w.Agents[bi].Y-by0)
+	sDist := math.Hypot(w.Agents[si].X-sx0, w.Agents[si].Y-sy0)
+	if bDist > 1.9+1e-9 || sDist > 1.9+1e-9 {
+		t.Fatalf("agent moved too far in one tick (double steer?): buyer=%.3f seller=%.3f", bDist, sDist)
+	}
+	if sDist == 0 {
+		t.Fatal("seller did not move toward meeting plaza")
+	}
+}

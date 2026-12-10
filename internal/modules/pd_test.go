@@ -115,3 +115,31 @@ func TestPDDeterministic(t *testing.T) {
 		t.Fatal("PD diverged for equal seeds")
 	}
 }
+
+func TestPDEndDayNormalizesByRounds(t *testing.T) {
+	w := engine.NewWorld(400, 100, engine.NewRNG(19))
+	m := NewPD()
+	_ = m.SetParams(engine.Params{"rounds": 6})
+	for i := 0; i < 400; i++ {
+		w.AddAgent(engine.Agent{Alive: true, Food: 3.0}) // 3.0 / 6 rounds = 0.5
+	}
+	m.EndDay(w)
+	if len(m.births) != 0 {
+		t.Fatalf("mutual defectors reproduced across 6 rounds: births=%d", len(m.births))
+	}
+	survived := w.AliveCount()
+	if survived < 140 || survived > 260 {
+		t.Fatalf("expected ~50%% survival at normalized score 0.5, got %d/400", survived)
+	}
+
+	w2 := engine.NewWorld(400, 100, engine.NewRNG(20))
+	m2 := NewPD()
+	_ = m2.SetParams(engine.Params{"rounds": 6})
+	for i := 0; i < 100; i++ {
+		w2.AddAgent(engine.Agent{Alive: true, Food: 9.0}) // 9.0 / 6 rounds = 1.5
+	}
+	m2.EndDay(w2)
+	if w2.AliveCount() != 100 {
+		t.Fatalf("cooperators died at normalized score 1.5: alive=%d/100", w2.AliveCount())
+	}
+}

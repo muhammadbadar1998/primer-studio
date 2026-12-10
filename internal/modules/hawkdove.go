@@ -209,6 +209,7 @@ func (m *HawkDove) Step(w *engine.World) {
 		if w.DayProgress() >= loneWait {
 			half := engine.Float(p, "v", 2) / 2
 			ApplyPayoff(a, half)
+			a.FoodEatenToday += half
 			w.AddEvent(engine.EventContest, f.X, f.Y, half, a.ID)
 			a.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogContest, Other: int32(f.ID), Value: float32(half)})
 			f.Amount -= half
@@ -277,6 +278,12 @@ func (m *HawkDove) resolve(w *engine.World, a, b *engine.Agent, f *engine.FoodIt
 	pa, pb := m.Payoffs(a.Strategy == 0, b.Strategy == 0)
 	ApplyPayoff(a, pa)
 	ApplyPayoff(b, pb)
+	if pa > 0 {
+		a.FoodEatenToday += pa
+	}
+	if pb > 0 {
+		b.FoodEatenToday += pb
+	}
 	a.LastOpponent = b.ID
 	b.LastOpponent = a.ID
 	a.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogContest, Other: int32(b.ID), Value: float32(pa)})
@@ -337,7 +344,11 @@ func (m *HawkDove) Telemetry(w *engine.World) engine.Telemetry {
 	return t
 }
 
-func (m *HawkDove) Charts() []engine.ChartSpec { return BaseCharts() }
+func (m *HawkDove) Charts() []engine.ChartSpec {
+	out := BaseCharts()
+	out = append(out, engine.ChartSpec{Kind: engine.ChartHawkDove, Title: "Hawk-Dove", XLabel: "Day", YLabel: "Share"})
+	return out
+}
 
 func (m *HawkDove) Formulas() []engine.FormulaLine {
 	p := m.params
@@ -366,7 +377,7 @@ func (m *HawkDove) DescribeAgent(w *engine.World, a *engine.Agent) engine.AgentI
 			{Label: "Generation", Value: fmt.Sprintf("%d", a.Generation)},
 			{Label: "Energy", Value: fmt.Sprintf("%.1f", a.Energy)},
 			{Label: "Food today", Value: fmt.Sprintf("%.2f", a.Food)},
-			{Label: "Contests", Value: fmt.Sprintf("%d", a.Offspring)},
+			{Label: "Offspring", Value: fmt.Sprintf("%d", a.Offspring)},
 			{Label: "Last opponent", Value: fmt.Sprintf("%d", a.LastOpponent)},
 			{Label: "Last payoff", Value: fmt.Sprintf("%.2f", a.DailyPayoff)},
 		},

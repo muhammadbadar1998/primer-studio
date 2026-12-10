@@ -205,9 +205,7 @@ func (m *Market) Step(w *engine.World) {
 			continue
 		}
 		Steer(a, a.HomeX, a.HomeY, 1.9)
-		Steer(partner, partner.HomeX, partner.HomeY, 1.9)
 		Bound(a, w)
-		Bound(partner, w)
 	}
 }
 
