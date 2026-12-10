@@ -148,7 +148,7 @@ func TestNewAppDefaults(t *testing.T) {
 	if cfg.Seed != 42 || cfg.TicksPerDay != 300 {
 		t.Fatalf("initial config = seed %d, ticks %d", cfg.Seed, cfg.TicksPerDay)
 	}
-	if a.seedText != "42" || !a.playing || a.speed != 1 || a.analyticsOpen || a.analyticsTab != tabPopulation {
+	if a.seedText != "42" || a.playing || a.speed != 1 || a.analyticsOpen || a.analyticsTab != tabPopulation {
 		t.Fatalf("unexpected initial UI state: seed=%q playing=%v speed=%g analytics=%v tab=%q", a.seedText, a.playing, a.speed, a.analyticsOpen, a.analyticsTab)
 	}
 	if w, h := a.Layout(800, 600); w != 1100 || h != 700 {
@@ -613,5 +613,29 @@ func TestGodToolShortcutsAndEscape(t *testing.T) {
 	app.handleShortcuts(Input{JustKeys: map[ebiten.Key]bool{ebiten.KeyEscape: true}})
 	if app.inspectorOpen {
 		t.Fatal("second Esc while already in ToolInspect should close inspector")
+	}
+}
+
+func TestStartsPausedAndToySettingsEditable(t *testing.T) {
+	app := NewApp()
+	if app.playing {
+		t.Fatal("NewApp() must start paused until the user starts the simulation")
+	}
+	if app.toy.ToolRadius <= 0 || app.toy.FoodBrushCount < 1 || app.toy.ZapForce <= 0 || app.toy.HerdForce <= 0 {
+		t.Fatalf("invalid default ToyConfig: %+v", app.toy)
+	}
+	all := presets.All()
+	if len(all) == 0 {
+		t.Fatal("no presets found")
+	}
+	app.playing = true
+	app.loadPreset(all[0])
+	if app.playing {
+		t.Fatal("loadPreset() must leave simulation paused on Day 0")
+	}
+
+	app.handleShortcuts(Input{JustKeys: map[ebiten.Key]bool{ebiten.Key5: true}})
+	if app.tool != engine.ToolHerd {
+		t.Fatalf("Key5 did not select ToolHerd, got %v", app.tool)
 	}
 }

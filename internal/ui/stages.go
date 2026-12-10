@@ -34,6 +34,7 @@ type stageStats struct {
 
 func (a *App) drawStages(dst *ebiten.Image) {
 	lay := a.lastLayout
+	a.toyMenuRect = image.Rectangle{}
 	for i := 0; i < lay.StageCount; i++ {
 		s := a.sides[i]
 		if s == nil {
@@ -119,7 +120,8 @@ func (a *App) drawStages(dst *ebiten.Image) {
 		posX, posY := a.in.MX, a.in.MY
 		overStageCard := rectContains(s.hudRect, posX, posY) || rectContains(s.legendRect, posX, posY) ||
 			rectContains(s.toolbarRect, posX, posY) || rectContains(s.matchupRect, posX, posY) ||
-			rectContains(s.betRect, posX, posY) || rectContains(a.inspectorRect, posX, posY)
+			rectContains(s.betRect, posX, posY) || rectContains(a.inspectorRect, posX, posY) ||
+			rectContains(a.toyMenuRect, posX, posY) || rectContains(s.startBtnRect, posX, posY)
 		inBoard := rectContains(board, posX, posY) && !lay.overUI(posX, posY) && !overStageCard && !overlaysOpen
 		if !overlaysOpen && inBoard {
 			if a.in.JustDown {
@@ -135,7 +137,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 						a.toast("Resume live before dropping food", true)
 					} else {
 						wx, wy := s.cam.ScreenToWorld(posX, posY)
-						if _, ok := s.eng.DropFoodAt(wx, wy); ok && a.sfx != nil {
+						if n := s.eng.DropFoodBrush(wx, wy, a.toy.ToolRadius, a.toy.FoodBrushCount); n > 0 && a.sfx != nil {
 							a.sfx.Play(audio.SoundEat, a.speed, a.turbo != nil, s.scrubbed)
 						}
 					}
@@ -155,16 +157,18 @@ func (a *App) drawStages(dst *ebiten.Image) {
 					if s.scrubbed >= 0 || a.turbo != nil {
 						a.toast("Resume live before using Zap", true)
 					} else {
-						if id := s.arena.PickAgent(posX, posY, 8); id > 0 {
-							if _, ok := s.eng.ZapAgent(id); ok && a.sfx != nil {
-								a.sfx.Play(audio.SoundClash, a.speed, a.turbo != nil, s.scrubbed)
-							}
-						} else {
-							wx, wy := s.cam.ScreenToWorld(posX, posY)
-							if _, _, ok := s.eng.ZapAt(wx, wy, 36.0/math.Max(0.35, s.cam.Zoom)); ok && a.sfx != nil {
-								a.sfx.Play(audio.SoundClash, a.speed, a.turbo != nil, s.scrubbed)
-							}
+						pickedID := s.arena.PickAgent(posX, posY, 8)
+						wx, wy := s.cam.ScreenToWorld(posX, posY)
+						s.eng.ZapWithKnockback(wx, wy, a.toy.ToolRadius/math.Max(0.35, s.cam.Zoom), a.toy.ZapForce, pickedID)
+						s.zapFX.AddStrike(wx, wy)
+						s.shake.Add(0.65)
+						if a.sfx != nil {
+							a.sfx.Play(audio.SoundClash, a.speed, a.turbo != nil, s.scrubbed)
 						}
+					}
+				case engine.ToolHerd:
+					if s.scrubbed >= 0 || a.turbo != nil {
+						a.toast("Resume live before using Herd", true)
 					}
 				}
 			}
@@ -192,9 +196,19 @@ func (a *App) drawStages(dst *ebiten.Image) {
 				a.dragMoved = true
 				if inBoard && s.scrubbed < 0 && a.turbo == nil {
 					wx, wy := s.cam.ScreenToWorld(posX, posY)
-					if _, ok := s.eng.DropFoodAt(wx, wy); ok && a.sfx != nil {
+					if n := s.eng.DropFoodBrush(wx, wy, a.toy.ToolRadius, a.toy.FoodBrushCount); n > 0 && a.sfx != nil {
 						a.sfx.Play(audio.SoundEat, a.speed, a.turbo != nil, s.scrubbed)
 					}
+				}
+			case engine.ToolHerd:
+				a.dragMoved = true
+				if inBoard && s.scrubbed < 0 && a.turbo == nil {
+					wx, wy := s.cam.ScreenToWorld(posX, posY)
+					force := a.toy.HerdForce
+					if a.in.ShiftHeld {
+						force = -force
+					}
+					s.eng.ApplyForceAt(wx, wy, a.toy.ToolRadius*1.6, force)
 				}
 			}
 			a.dragLastX = posX
@@ -210,34 +224,42 @@ func (a *App) drawStages(dst *ebiten.Image) {
 			}
 		}
 
+		s.shake.Intensity = a.toy.ShakeIntensity
+		sox, soy := s.shake.Update(1.0 / 60.0)
+		renderCam := s.cam
+		renderCam.OriginX += sox
+		renderCam.OriginY += soy
+
 		schedule := s.eng.Schedule()
 		stats := stageStats{live: s.scrubbed < 0}
 		var factions []FactionSlice
 		a.viewWorld(s, func(w *engine.World, m engine.Module, h *engine.History) {
 			if !board.Empty() {
 				stageDst := dst.SubImage(board).(*ebiten.Image)
-				a.board.Draw(stageDst, a.th, s.cam, w.Bounds, w.DayProgress())
+				a.board.Draw(stageDst, a.th, renderCam, w.Bounds, w.DayProgress())
+				s.zapFX.DrawScorches(stageDst, a.th, renderCam)
 				overlays := m.Overlays(w)
-				render.DrawOverlays(stageDst, a.th, a.tk.txt, s.cam, overlays)
+				render.DrawOverlays(stageDst, a.th, a.tk.txt, renderCam, overlays)
 				if inBoard && a.tool != engine.ToolInspect && s.scrubbed < 0 && a.turbo == nil {
 					wx, wy := s.cam.ScreenToWorld(posX, posY)
-					render.DrawToolCursor(stageDst, a.th, s.cam, wx, wy, a.tool)
+					render.DrawToolCursor(stageDst, a.th, renderCam, wx, wy, a.toy.ToolRadius, a.tool, a.in.ShiftHeld)
 				}
-				a.food.Draw(stageDst, a.th, s.cam, w)
-				s.arena.DrawAgents(stageDst, a.th, a.tk.txt, s.cam, w, m, s.selectedID, s.hoverID, a.showSense)
+				a.food.Draw(stageDst, a.th, renderCam, w)
+				s.arena.DrawAgents(stageDst, a.th, a.tk.txt, renderCam, w, m, s.selectedID, s.hoverID, a.showSense)
 				if s.spotlight && s.spotlightID > 0 && a.turbo == nil && s.scrubbed < 0 {
 					s.arena.DrawSpotlightRing(stageDst, a.th, s.spotlightID, s.spotlightPartnerID)
 				}
 				if prog, ok := s.beat.animProgress(); ok && AccountingBeatEnabled(a.speed, a.turbo != nil, s.scrubbed) {
-					s.arena.DrawGhosts(stageDst, a.th, s.cam, s.beat.summary.Ghosts, prog)
+					s.arena.DrawGhosts(stageDst, a.th, renderCam, s.beat.summary.Ghosts, prog)
 					s.arena.DrawNewbornPops(stageDst, a.th, s.beat.summary.NewbornIDs, prog)
 				}
 				if a.showFX {
-					a.effects.Draw(stageDst, a.th, s.cam, w)
+					a.effects.Draw(stageDst, a.th, renderCam, w)
 				}
-				s.particles.UpdateAndDraw(stageDst, a.th, s.cam, w, a.showFX)
-				render.DrawOverlayLabels(stageDst, a.th, a.tk.txt, s.cam, overlays)
-				render.DrawEvents(stageDst, a.th, a.tk.txt, s.cam, w, s.selectedID, s.hoverID, a.speed, a.showFX)
+				s.particles.UpdateAndDraw(stageDst, a.th, renderCam, w, a.showFX)
+				s.zapFX.DrawBolts(stageDst, a.th, renderCam)
+				render.DrawOverlayLabels(stageDst, a.th, a.tk.txt, renderCam, overlays)
+				render.DrawEvents(stageDst, a.th, a.tk.txt, renderCam, w, s.selectedID, s.hoverID, a.speed, a.showFX)
 			}
 
 			stats.day = w.Day
@@ -299,6 +321,12 @@ func (a *App) drawStages(dst *ebiten.Image) {
 		}
 
 		s.toolbarRect = a.drawToolToolbar(dst, stageRect, i)
+		s.startBtnRect = image.Rectangle{}
+		if a.toyMenuOpen && i == a.active {
+			a.toyMenuRect = a.drawToySettingsPopover(dst, stageRect, s.toolbarRect)
+		} else if !a.playing && stats.day == 0 && stats.tick == 0 && s.scrubbed < 0 && a.turbo == nil && i == a.active && !s.toolbarRect.Empty() {
+			s.startBtnRect = a.drawStartCTA(dst, stageRect, s.toolbarRect)
+		}
 		var hudRect image.Rectangle
 		if a.cinema {
 			dayLabel := fmt.Sprintf("Day %d", stats.day)
@@ -554,15 +582,20 @@ func (a *App) drawToolToolbar(dst *ebiten.Image, stage image.Rectangle, index in
 		wSm   int
 	}{
 		{engine.ToolInspect, "1 Inspect", "Inspect blobs & pan the board (1 or Esc).", 78, 68},
-		{engine.ToolDropFood, "2 Food", "Click or drag on the board to drop food pellets (2).", 62, 54},
+		{engine.ToolDropFood, "2 Food", "Click or drag on the board to scatter food pellets (2).", 62, 54},
 		{engine.ToolSpawn, "3 Spawn", "Click on the board to spawn a module-appropriate entity (3).", 68, 60},
-		{engine.ToolZap, "4 Zap", "Click a blob to zap, remove, or quarantine it (4).", 58, 50},
+		{engine.ToolZap, "4 Zap", "Strike with lightning, knockback & zap/quarantine (4).", 58, 50},
+		{engine.ToolHerd, "5 Herd", "Hold to attract blobs toward cursor; Shift+hold to repel (5).", 60, 52},
 	}
-	compact := stage.Dx() < 340
+	compact := stage.Dx() < 400
+	editW := 40
+	if compact {
+		editW = 36
+	}
 	const gap = 4
 	const pad = 4
 	const btnH = 22
-	totalW := (len(tools)-1)*gap + pad*2
+	totalW := len(tools)*gap + pad*2 + editW
 	for _, item := range tools {
 		if compact {
 			totalW += item.wSm
@@ -604,5 +637,92 @@ func (a *App) drawToolToolbar(dst *ebiten.Image, stage image.Rectangle, index in
 		}
 		bx += btnW + gap
 	}
+	editRect := image.Rect(bx, by, bx+editW, by+btnH)
+	editStyle := buttonGhost
+	if a.toyMenuOpen {
+		editStyle = buttonAccent
+	}
+	if a.tk.button(dst, fmt.Sprintf("godtool-edit-%d", index), editRect, "Edit", editStyle) {
+		a.toyMenuOpen = !a.toyMenuOpen
+	}
+	if a.tk.hover(editRect) {
+		a.tk.noteTooltip("Edit god-tool radius, food brush size, zap/herd force, and screen-shake.")
+	}
 	return barRect
+}
+
+func (a *App) drawStartCTA(dst *ebiten.Image, stage, toolbar image.Rectangle) image.Rectangle {
+	const w = 186
+	const h = 30
+	x := toolbar.Min.X + (toolbar.Dx()-w)/2
+	y := toolbar.Min.Y - h - 8
+	if y < stage.Min.Y+40 {
+		return image.Rectangle{}
+	}
+	r := image.Rect(x, y, x+w, y+h)
+	if a.tk.button(dst, "start-cta", r, "Play / Space to Start", buttonAccent) {
+		a.playing = true
+		if a.sfx != nil {
+			a.sfx.Unlock()
+		}
+	}
+	if a.tk.hover(r) {
+		a.tk.noteTooltip("Start the simulation (Space).")
+	}
+	return r
+}
+
+func (a *App) drawToySettingsPopover(dst *ebiten.Image, stage, toolbar image.Rectangle) image.Rectangle {
+	const w = 250
+	const h = 166
+	x := toolbar.Min.X + (toolbar.Dx()-w)/2
+	if x < stage.Min.X+8 {
+		x = stage.Min.X + 8
+	}
+	if x+w > stage.Max.X-8 {
+		x = stage.Max.X - 8 - w
+	}
+	y := toolbar.Min.Y - h - 8
+	if y < stage.Min.Y+30 {
+		return image.Rectangle{}
+	}
+	r := image.Rect(x, y, x+w, y+h)
+	render.FillRoundRect(dst, float32(r.Min.X), float32(r.Min.Y), float32(r.Dx()), float32(r.Dy()), 9, render.WithAlpha(a.th.Panel, 0xF8))
+	render.StrokeRoundRect(dst, float32(r.Min.X), float32(r.Min.Y), float32(r.Dx()), float32(r.Dy()), 9, 1, a.th.Border)
+	a.tk.txt.Draw(dst, "Toy Settings", float64(r.Min.X)+12, float64(r.Min.Y)+8, 12, a.th.Text, true, false)
+	closeRect := image.Rect(r.Max.X-28, r.Min.Y+5, r.Max.X-6, r.Min.Y+25)
+	if a.tk.button(dst, "toy-close", closeRect, "x", buttonGhost) {
+		a.toyMenuOpen = false
+	}
+
+	type sliderRow struct {
+		id   string
+		lbl  string
+		val  float64
+		min  float64
+		max  float64
+		step float64
+		fmt  string
+		set  func(float64)
+	}
+	rows := []sliderRow{
+		{"toy-rad", "Radius", a.toy.ToolRadius, 16, 90, 2, "%.0f", func(v float64) { a.toy.ToolRadius = v }},
+		{"toy-food", "Food brush", float64(a.toy.FoodBrushCount), 1, 8, 1, "%.0f", func(v float64) { a.toy.FoodBrushCount = int(math.Round(v)) }},
+		{"toy-zap", "Zap force", a.toy.ZapForce, 0, 4, 0.2, "%.1f", func(v float64) { a.toy.ZapForce = v }},
+		{"toy-herd", "Herd force", a.toy.HerdForce, 0.4, 3.5, 0.2, "%.1f", func(v float64) { a.toy.HerdForce = v }},
+		{"toy-shake", "Shake", a.toy.ShakeIntensity, 0, 1.5, 0.05, "%.2f", func(v float64) { a.toy.ShakeIntensity = v }},
+	}
+	ry := r.Min.Y + 30
+	for _, row := range rows {
+		a.tk.txt.Draw(dst, row.lbl, float64(r.Min.X)+12, float64(ry)+4, 10, a.th.Muted, false, false)
+		valStr := fmt.Sprintf(row.fmt, row.val)
+		vw, _ := a.tk.txt.Measure(valStr, 10, false, true)
+		a.tk.txt.Draw(dst, valStr, float64(r.Max.X)-12-vw, float64(ry)+4, 10, a.th.Text, false, true)
+		sr := image.Rect(r.Min.X+76, ry+2, r.Max.X-46, ry+22)
+		if nv, changed, _, _ := a.tk.slider(dst, row.id, sr, row.val, row.min, row.max, row.step, ""); changed {
+			row.set(nv)
+		}
+		ry += 26
+	}
+	return r
 }

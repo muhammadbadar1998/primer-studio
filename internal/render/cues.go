@@ -132,26 +132,36 @@ func drawEventCue(dst *ebiten.Image, th *Theme, txt *Text, cx, cy float32, cue C
 }
 
 // DrawToolCursor renders an isometric ground-plane ring preview for active
-// tabletop god tools (Food, Spawn, Zap).
-func DrawToolCursor(dst *ebiten.Image, th *Theme, cam Camera, wx, wy float64, tool engine.GodTool) {
+// tabletop god tools (Food, Spawn, Zap, Herd).
+func DrawToolCursor(dst *ebiten.Image, th *Theme, cam Camera, wx, wy, radius float64, tool engine.GodTool, repel bool) {
 	if th == nil || tool == engine.ToolInspect {
 		return
 	}
 	sx, sy := cam.WorldToScreen(wx, wy)
 	cx, cy := float32(sx), float32(sy)
 
+	if radius <= 0 {
+		radius = 36
+	}
 	var r float64
 	var clr color.RGBA
 	switch tool {
 	case engine.ToolDropFood:
-		r = 16
+		r = radius * 0.72
 		clr = th.Role(engine.RoleTertiary)
 	case engine.ToolSpawn:
-		r = 20
+		r = clamp(radius*0.58, 16, 36)
 		clr = th.Role(engine.RoleSky)
 	case engine.ToolZap:
-		r = 24
+		r = radius
 		clr = th.Role(engine.RoleAlert)
+	case engine.ToolHerd:
+		r = radius * 1.6
+		if repel {
+			clr = th.Role(engine.RoleSecondary)
+		} else {
+			clr = th.Role(engine.RolePurple)
+		}
 	default:
 		return
 	}
@@ -171,5 +181,7 @@ func DrawToolCursor(dst *ebiten.Image, th *Theme, cam Camera, wx, wy float64, to
 		vector.StrokeLine(dst, cx, cy-arm, cx, cy+arm, 1.8, clr, true)
 	case engine.ToolZap:
 		drawCrossMark(dst, cx, cy, 4.5, 1.8, clr)
+	case engine.ToolHerd:
+		vector.StrokeCircle(dst, cx, cy, 4.0, 1.5, clr, true)
 	}
 }

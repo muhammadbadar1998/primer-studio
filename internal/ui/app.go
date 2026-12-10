@@ -35,8 +35,11 @@ type side struct {
 	toolbarRect  image.Rectangle
 	matchupRect  image.Rectangle
 	betRect      image.Rectangle
+	startBtnRect image.Rectangle
 	spawnVariant int
 
+	shake      render.ScreenShake
+	zapFX      render.ZapVisuals
 	matchup    matchupState
 	milestones milestoneTracker
 	bet        WinnerBet
@@ -93,6 +96,25 @@ const (
 	modalImportError
 )
 
+// ToyConfig holds user-editable tabletop god-tool and screen-shake tuning.
+type ToyConfig struct {
+	ToolRadius     float64
+	FoodBrushCount int
+	ZapForce       float64
+	HerdForce      float64
+	ShakeIntensity float64
+}
+
+func defaultToyConfig() ToyConfig {
+	return ToyConfig{
+		ToolRadius:     36,
+		FoodBrushCount: 3,
+		ZapForce:       2.2,
+		HerdForce:      1.6,
+		ShakeIntensity: 0.75,
+	}
+}
+
 // App is the Primer Studio immediate-mode application shell.
 type App struct {
 	fonts   *assets.Fonts
@@ -131,6 +153,9 @@ type App struct {
 	debugHUD              bool
 	showSense             bool
 	tool                  engine.GodTool
+	toy                   ToyConfig
+	toyMenuOpen           bool
+	toyMenuRect           image.Rectangle
 	cinema                bool
 	savedSidebarCollapsed bool
 	savedAnalyticsOpen    bool
@@ -201,7 +226,8 @@ func NewApp() *App {
 		sfx:               audio.New(),
 		speed:             1,
 		turboTargetDays:   100,
-		playing:           true,
+		playing:           false,
+		toy:               defaultToyConfig(),
 		fpsShown:          60,
 		analyticsOpen:     false,
 		analyticsTab:      tabPopulation,
@@ -414,12 +440,18 @@ func (a *App) Update() error {
 				s.milestones.Observe(modID, w, factions, &s.bet)
 			})
 		}
-		if promoted := s.milestones.Step(dt); promoted != nil && i == a.active && a.sfx != nil {
-			kind := audio.SoundMilestone
+		s.zapFX.Update(dt)
+		if promoted := s.milestones.Step(dt); promoted != nil && i == a.active {
 			if promoted.Dramatic {
-				kind = audio.SoundDramatic
+				s.shake.Add(0.35)
 			}
-			a.sfx.Play(kind, a.speed, a.turbo != nil, s.scrubbed)
+			if a.sfx != nil {
+				kind := audio.SoundMilestone
+				if promoted.Dramatic {
+					kind = audio.SoundDramatic
+				}
+				a.sfx.Play(kind, a.speed, a.turbo != nil, s.scrubbed)
+			}
 		}
 	}
 	a.pollActiveAudio()
@@ -535,12 +567,18 @@ func (a *App) handleShortcuts(in Input) {
 		a.setTool(engine.ToolSpawn)
 	case just(ebiten.Key4):
 		a.setTool(engine.ToolZap)
+	case just(ebiten.Key5):
+		a.setTool(engine.ToolHerd)
 	case just(ebiten.KeyF3):
 		a.debugHUD = !a.debugHUD
 	case just(ebiten.KeyEscape):
 		if a.tk.menuID != "" {
 			a.tk.menuID = ""
 			a.tk.menuRect = image.Rectangle{}
+			return
+		}
+		if a.toyMenuOpen {
+			a.toyMenuOpen = false
 			return
 		}
 		if a.tool != engine.ToolInspect {

@@ -148,3 +148,61 @@ func TestGodToolConcurrencyRaceSafe(t *testing.T) {
 	}()
 	wg.Wait()
 }
+
+func TestGodToolFoodBrushHerdAndZapKnockback(t *testing.T) {
+	e, err := NewEngine(Config{Seed: 44, Bounds: 600, MaxAgents: 50, TicksPerDay: 120}, &godToolTestModule{id: ModuleNatural})
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+
+	// DropFoodBrush scatters multiple spaced pellets.
+	dropped := e.DropFoodBrush(300, 300, 40, 4)
+	if dropped < 2 {
+		t.Fatalf("DropFoodBrush dropped %d pellets, want >= 2", dropped)
+	}
+
+	// Spawn a target at (200, 200) and a bystander nearby at (225, 200).
+	targetID, _, ok1 := e.SpawnAt(200, 200, 0)
+	nearID, _, ok2 := e.SpawnAt(225, 200, 0)
+	if !ok1 || !ok2 {
+		t.Fatal("SpawnAt setup failed")
+	}
+
+	// Attract toward (260, 200) moves nearID closer to 260; repel moves it away.
+	var xBefore float64
+	e.View(func(w *World, _ Module) {
+		idx, _ := w.Find(nearID)
+		xBefore = w.Agents[idx].X
+	})
+	moved := e.ApplyForceAt(260, 200, 80, 1.8)
+	if moved < 2 {
+		t.Fatalf("ApplyForceAt moved %d agents, want >= 2", moved)
+	}
+	var xAfterAttract float64
+	e.View(func(w *World, _ Module) {
+		idx, _ := w.Find(nearID)
+		xAfterAttract = w.Agents[idx].X
+	})
+	if xAfterAttract <= xBefore {
+		t.Fatalf("attract force did not pull nearID toward +X: %.2f -> %.2f", xBefore, xAfterAttract)
+	}
+
+	// ZapWithKnockback eliminates targetID and pushes nearID outward (+X).
+	var xPreZap float64
+	e.View(func(w *World, _ Module) {
+		idx, _ := w.Find(nearID)
+		xPreZap = w.Agents[idx].X
+	})
+	zID, lbl, knocked, okZap := e.ZapWithKnockback(200, 200, 40, 2.5, targetID)
+	if !okZap || zID != targetID || lbl != "Zapped" || knocked < 1 {
+		t.Fatalf("ZapWithKnockback = (%d, %q, knocked=%d, ok=%v)", zID, lbl, knocked, okZap)
+	}
+	var xPostZap float64
+	e.View(func(w *World, _ Module) {
+		idx, _ := w.Find(nearID)
+		xPostZap = w.Agents[idx].X
+	})
+	if xPostZap <= xPreZap {
+		t.Fatalf("zap knockback did not push bystander outward: %.2f -> %.2f", xPreZap, xPostZap)
+	}
+}

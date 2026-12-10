@@ -53,7 +53,7 @@ func (a *App) loadPreset(p presets.Preset) {
 		a.sides[1] = nil
 	}
 	a.active = 0
-	a.playing = true
+	a.playing = false
 	a.speed = 1
 	a.analyticsTab = tabPopulation
 	a.inspectorOpen = false
@@ -449,7 +449,7 @@ func (a *App) applyScenario(sc storage.Scenario) error {
 		a.sides[1] = nil
 	}
 	a.active = 0
-	a.playing = true
+	a.playing = false
 	a.speed = 1
 	a.analyticsTab = tabPopulation
 	a.inspectorOpen = false

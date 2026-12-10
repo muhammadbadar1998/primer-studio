@@ -12,6 +12,16 @@ import (
 	"github.com/muhammadbadar1998/primer-studio/internal/engine"
 )
 
+// BlobExpr classifies the facial expression drawn over a blob's sclera.
+type BlobExpr uint8
+
+const (
+	ExprNeutral BlobExpr = iota
+	ExprAngry
+	ExprPanic
+	ExprHappy
+)
+
 type drawAgent struct {
 	a                *engine.Agent
 	sx, sy           float32
@@ -22,6 +32,8 @@ type drawAgent struct {
 	lungeDX, lungeDY float32
 	gazeX, gazeY     float32
 	flash            bool
+	expr             BlobExpr
+	blink            bool
 	visual           engine.AgentVisual
 }
 
@@ -46,11 +58,17 @@ type Arena struct {
 	halo  vector.Path
 	acc   [6]bool
 
-	rings     [ringSlots]vector.Path
-	ringUsed  [ringSlots]bool
-	foodPips  vector.Path
-	hasPips   bool
-	asympRing []drawAgent
+	rings        [ringSlots]vector.Path
+	ringUsed     [ringSlots]bool
+	foodPips     vector.Path
+	hasPips      bool
+	brows        vector.Path
+	hasBrows     bool
+	mouths       vector.Path
+	hasMouths    bool
+	happyEyes    vector.Path
+	hasHappyEyes bool
+	asympRing    []drawAgent
 
 	smooth      map[int]smoothPos
 	smoothFrame int
@@ -306,6 +324,50 @@ func isImpactEvent(ev engine.Event) bool {
 	default:
 		return false
 	}
+}
+
+func blobExpression(modID engine.ModuleID, w *engine.World, a *engine.Agent, eatT, splitT, impactT float64) BlobExpr {
+	if a == nil {
+		return ExprNeutral
+	}
+	if eatT > 0.15 || splitT > 0.15 {
+		return ExprHappy
+	}
+	if a.Energy < 20 || (w != nil && a.WarnedUntil > w.Tick) {
+		return ExprPanic
+	}
+	if impactT > 0.1 {
+		return ExprAngry
+	}
+	switch modID {
+	case engine.ModuleHawkDove:
+		if a.Strategy == 0 {
+			return ExprAngry
+		}
+	case engine.ModulePD:
+		if a.Strategy == 1 {
+			return ExprAngry
+		}
+	case engine.ModuleAltruism:
+		if a.Kind == 1 {
+			return ExprAngry
+		}
+	case engine.ModuleNatural, engine.ModuleSandbox:
+		if a.Size >= 1.45 {
+			return ExprAngry
+		}
+	}
+	return ExprNeutral
+}
+
+func isBlinking(frame, agentID int) bool {
+	if frame < 0 {
+		frame = -frame
+	}
+	if agentID < 0 {
+		agentID = -agentID
+	}
+	return (frame+agentID*37)%210 < 5
 }
 
 func (a *Arena) ingestEvents(w *engine.World, tickJump bool) {
@@ -613,6 +675,7 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 	sort.Slice(order, func(i, j int) bool { return order[i].a.ID < order[j].a.ID })
 	a.separateDrawAgents(order, cam.Zoom)
 	allowBob := tickDelta > 0 && tickDelta <= 2
+	modID := m.ID()
 	gazeAlpha := clamp(dt*12, 0.2, 1.0)
 	if alpha == 1 {
 		gazeAlpha = 1.0
@@ -689,6 +752,8 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 		da.gazeX = gx
 		da.gazeY = gy
 		da.flash = flash
+		da.expr = blobExpression(modID, w, agent, eatT, splitT, impactT)
+		da.blink = isBlinking(a.smoothFrame, agent.ID)
 	}
 	sort.Slice(order, func(i, j int) bool {
 		if order[i].sy != order[j].sy {
@@ -719,7 +784,6 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 	}
 
 	// Pass 2: blob bodies + accumulate accessories and status rings.
-	modID := m.ID()
 	isNatural := modID == engine.ModuleNatural
 	isNaturalFood := modID == engine.ModuleNatural || modID == engine.ModuleSandbox
 	isEpidemic := modID == engine.ModuleEpidemic
@@ -772,18 +836,44 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 		eyeDX := r * 0.35 * float32(sqX)
 		eyeY := cy - r*0.14*float32(sqY)
 		maxShift := eyeR * 0.42
-		for _, sign := range []float32{-1, 1} {
-			px := cx + sign*eyeDX + da.gazeX*maxShift
-			py := eyeY + da.gazeY*maxShift
-			a.op.GeoM.Reset()
-			a.op.ColorScale.Reset()
-			a.op.Filter = ebiten.FilterLinear
-			if da.visual.Alpha < 0.99 {
-				a.op.ColorScale.ScaleAlpha(da.visual.Alpha)
+		if da.blink || da.expr == ExprHappy {
+			for _, sign := range []float32{-1, 1} {
+				ex := cx + sign*eyeDX
+				if da.expr == ExprHappy {
+					a.happyEyes.MoveTo(ex-eyeR*0.65, eyeY+eyeR*0.10)
+					a.happyEyes.QuadTo(ex, eyeY-eyeR*0.55, ex+eyeR*0.65, eyeY+eyeR*0.10)
+				} else {
+					a.happyEyes.MoveTo(ex-eyeR*0.60, eyeY)
+					a.happyEyes.LineTo(ex+eyeR*0.60, eyeY)
+				}
 			}
-			a.op.GeoM.Scale(scale, scale)
-			a.op.GeoM.Translate(float64(px)-spriteSize/2*scale, float64(py)-spriteSize/2*scale)
-			dst.DrawImage(a.spriteSubs[pupilSlot], &a.op)
+			a.hasHappyEyes = true
+		} else {
+			for _, sign := range []float32{-1, 1} {
+				px := cx + sign*eyeDX + da.gazeX*maxShift
+				py := eyeY + da.gazeY*maxShift
+				a.op.GeoM.Reset()
+				a.op.ColorScale.Reset()
+				a.op.Filter = ebiten.FilterLinear
+				if da.visual.Alpha < 0.99 {
+					a.op.ColorScale.ScaleAlpha(da.visual.Alpha)
+				}
+				a.op.GeoM.Scale(scale, scale)
+				a.op.GeoM.Translate(float64(px)-spriteSize/2*scale, float64(py)-spriteSize/2*scale)
+				dst.DrawImage(a.spriteSubs[pupilSlot], &a.op)
+			}
+		}
+		switch da.expr {
+		case ExprAngry:
+			for _, sign := range []float32{-1, 1} {
+				ex := cx + sign*eyeDX
+				a.brows.MoveTo(ex-sign*eyeR*0.75, eyeY-eyeR*0.62)
+				a.brows.LineTo(ex+sign*eyeR*0.65, eyeY-eyeR*1.05)
+			}
+			a.hasBrows = true
+		case ExprPanic:
+			appendCircle(&a.mouths, cx, cy+r*0.16*float32(sqY), float32(math.Max(1.6, float64(r)*0.16)))
+			a.hasMouths = true
 		}
 
 		a.appendAccessory(da, cx, cy, r)
@@ -836,6 +926,15 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 		pipClr := th.Role(engine.RoleTertiary)
 		vector.FillPath(dst, &a.foodPips, nil, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(pipClr)})
 		vector.StrokePath(dst, &a.foodPips, &vector.StrokeOptions{Width: 0.8}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(shade(pipClr, 0.55))})
+	}
+	if a.hasHappyEyes {
+		vector.StrokePath(dst, &a.happyEyes, &vector.StrokeOptions{Width: 1.5, LineCap: vector.LineCapRound}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(th.Role(engine.RoleCharcoal))})
+	}
+	if a.hasBrows {
+		vector.StrokePath(dst, &a.brows, &vector.StrokeOptions{Width: 1.8, LineCap: vector.LineCapRound}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(th.Role(engine.RoleCharcoal))})
+	}
+	if a.hasMouths {
+		vector.StrokePath(dst, &a.mouths, &vector.StrokeOptions{Width: 1.4}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(th.Role(engine.RoleCharcoal))})
 	}
 	for idx := 1; idx < ringSlots; idx++ {
 		if !a.ringUsed[idx] {
@@ -1000,6 +1099,12 @@ func (a *Arena) resetEffects() {
 	a.halo.Reset()
 	a.foodPips.Reset()
 	a.hasPips = false
+	a.brows.Reset()
+	a.hasBrows = false
+	a.mouths.Reset()
+	a.hasMouths = false
+	a.happyEyes.Reset()
+	a.hasHappyEyes = false
 	a.asympRing = a.asympRing[:0]
 	for i := range a.acc {
 		a.acc[i] = false
