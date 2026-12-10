@@ -143,12 +143,14 @@ func (a *App) drawStages(dst *ebiten.Image) {
 			if !board.Empty() {
 				stageDst := dst.SubImage(board).(*ebiten.Image)
 				a.board.Draw(stageDst, a.th, s.cam, w.Bounds)
-				render.DrawOverlays(stageDst, a.th, a.tk.txt, s.cam, m.Overlays(w))
+				overlays := m.Overlays(w)
+				render.DrawOverlays(stageDst, a.th, a.tk.txt, s.cam, overlays)
 				a.food.Draw(stageDst, a.th, s.cam, w)
 				s.arena.DrawAgents(stageDst, a.th, a.tk.txt, s.cam, w, m, s.selectedID, s.hoverID, a.showSense)
 				if a.showFX {
 					a.effects.Draw(stageDst, a.th, s.cam, w)
 				}
+				render.DrawOverlayLabels(stageDst, a.th, a.tk.txt, s.cam, overlays)
 				render.DrawEvents(stageDst, a.th, a.tk.txt, s.cam, w, s.selectedID, s.hoverID, a.speed, a.showFX)
 			}
 
@@ -381,9 +383,9 @@ func (a *App) drawStageLegend(dst *ebiten.Image, stage image.Rectangle, hud imag
 	render.StrokeRoundRect(dst, float32(x), float32(y), float32(cardW), float32(cardH), 8, 1, render.WithAlpha(a.th.Border, 0xC8))
 
 	a.tk.txt.Draw(dst, "KEY", x+10, y+6, 9, a.th.Muted, true, false)
-	toggleLabel := "▾"
+	toggleLabel := "-"
 	if !a.legendOpen {
-		toggleLabel = "▸"
+		toggleLabel = "+"
 	}
 	toggleRect := image.Rect(int(x+cardW)-26, int(y)+2, int(x+cardW)-4, int(y+headH)-2)
 	if a.tk.button(dst, fmt.Sprintf("stage-legend-toggle-%d", index), toggleRect, toggleLabel, buttonGhost) {

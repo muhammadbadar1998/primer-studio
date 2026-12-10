@@ -9,8 +9,10 @@ import (
 	"github.com/muhammadbadar1998/primer-studio/internal/engine"
 )
 
-// DrawOverlays renders module-supplied static geometry in world coordinates.
+// DrawOverlays renders module-supplied static geometry in world coordinates
+// beneath food and agents. Labels are drawn separately via DrawOverlayLabels.
 func DrawOverlays(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, overlays []engine.Overlay) {
+	_ = txt
 	for _, o := range overlays {
 		clr := th.Role(o.Color)
 		switch o.Kind {
@@ -21,22 +23,12 @@ func DrawOverlays(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, overlays 
 			ry := float32(math.Max(1, ry64))
 			FillEllipse(dst, float32(sx), float32(sy), rx, ry, WithAlpha(clr, 0x24))
 			StrokeEllipse(dst, float32(sx), float32(sy), rx, ry, 1.5, WithAlpha(clr, 0x90))
-			if o.Label != "" {
-				txt.DrawCentered(dst, o.Label, sx, sy-float64(ry)-14, 11, clr, true, false)
-			}
 		case engine.OverlayLine:
 			sx0, sy0 := cam.WorldToScreen(o.X, o.Y)
 			sx1, sy1 := cam.WorldToScreen(o.X2, o.Y2)
 			vector.StrokeLine(dst, float32(sx0), float32(sy0), float32(sx1), float32(sy1), 2, WithAlpha(clr, 0xC0), true)
 		case engine.OverlayRect:
 			drawWorldRect(dst, th, cam, o, WithAlpha(clr, 0x0C), WithAlpha(clr, 0x70), 1.3)
-			if o.Label != "" {
-				sx, sy := cam.WorldToScreen(o.X, o.Y)
-				txt.Draw(dst, o.Label, sx+4, sy+4, 11, clr, true, false)
-			}
-		case engine.OverlayLabel:
-			sx, sy := cam.WorldToScreen(o.X, o.Y)
-			txt.DrawCentered(dst, o.Label, sx, sy, 11, clr, true, false)
 		case engine.OverlayTree:
 			sx, sy := cam.WorldToScreen(o.X, o.Y)
 			cx, cy := float32(sx), float32(sy)
@@ -60,12 +52,46 @@ func DrawOverlays(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, overlays 
 			vector.StrokeLine(dst, float32(sx0), float32(sy0), float32(sx1), float32(sy1), 2, WithAlpha(clr, 0xC0), true)
 		case engine.OverlayQuarantine:
 			drawWorldRect(dst, th, cam, o, WithAlpha(clr, 0x18), WithAlpha(clr, 0xC0), 2)
-			if o.Label != "" {
-				sx, sy := cam.WorldToScreen(o.X, o.Y)
-				txt.Draw(dst, o.Label, sx+6, sy+6, 11, clr, true, false)
-			}
 		}
 	}
+}
+
+// DrawOverlayLabels draws overlay text pills above agents so community and zone
+// callouts remain readable during dense activity.
+func DrawOverlayLabels(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, overlays []engine.Overlay) {
+	for _, o := range overlays {
+		if o.Label == "" {
+			continue
+		}
+		clr := th.Role(o.Color)
+		switch o.Kind {
+		case engine.OverlayCircle:
+			sx, sy := cam.WorldToScreen(o.X, o.Y)
+			_, ry64 := cam.WorldCircleRadii(o.Radius)
+			ry := math.Max(1, ry64)
+			drawOverlayPill(dst, th, txt, o.Label, sx, sy-ry-18, clr, true)
+		case engine.OverlayRect, engine.OverlayQuarantine:
+			sx, sy := cam.WorldToScreen(o.X, o.Y)
+			drawOverlayPill(dst, th, txt, o.Label, sx+6, sy+6, clr, false)
+		case engine.OverlayLabel:
+			sx, sy := cam.WorldToScreen(o.X, o.Y)
+			drawOverlayPill(dst, th, txt, o.Label, sx, sy, clr, true)
+		}
+	}
+}
+
+func drawOverlayPill(dst *ebiten.Image, th *Theme, txt *Text, label string, x, y float64, clr color.RGBA, centered bool) {
+	tw, _ := txt.Measure(label, 11, true, false)
+	pw := float32(tw) + 10
+	ph := float32(17)
+	px := float32(x)
+	if centered {
+		px -= pw / 2
+	}
+	py := float32(y)
+	FillRoundRect(dst, px, py, pw, ph, 5, WithAlpha(th.Panel, 0xCC))
+	StrokeRoundRect(dst, px, py, pw, ph, 5, 1, WithAlpha(clr, 0x70))
+	txt.Draw(dst, label, float64(px)+5, float64(py)+2, 11, clr, true, false)
 }
 
 func drawWorldRect(dst *ebiten.Image, th *Theme, cam Camera, o engine.Overlay, fill, stroke color.RGBA, width float32) {
