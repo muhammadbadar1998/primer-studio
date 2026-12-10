@@ -157,7 +157,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 		a.viewWorld(s, func(w *engine.World, m engine.Module, h *engine.History) {
 			if !board.Empty() {
 				stageDst := dst.SubImage(board).(*ebiten.Image)
-				a.board.Draw(stageDst, a.th, s.cam, w.Bounds)
+				a.board.Draw(stageDst, a.th, s.cam, w.Bounds, w.DayProgress())
 				overlays := m.Overlays(w)
 				render.DrawOverlays(stageDst, a.th, a.tk.txt, s.cam, overlays)
 				a.food.Draw(stageDst, a.th, s.cam, w)
@@ -172,6 +172,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 				if a.showFX {
 					a.effects.Draw(stageDst, a.th, s.cam, w)
 				}
+				s.particles.UpdateAndDraw(stageDst, a.th, s.cam, w, a.showFX)
 				render.DrawOverlayLabels(stageDst, a.th, a.tk.txt, s.cam, overlays)
 				render.DrawEvents(stageDst, a.th, a.tk.txt, s.cam, w, s.selectedID, s.hoverID, a.speed, a.showFX)
 			}

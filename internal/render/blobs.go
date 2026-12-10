@@ -13,12 +13,16 @@ import (
 )
 
 type drawAgent struct {
-	a       *engine.Agent
-	sx, sy  float32
-	bobY    float32
-	bobFrac float32
-	radius  float32
-	visual  engine.AgentVisual
+	a                *engine.Agent
+	sx, sy           float32
+	bobY             float32
+	bobFrac          float32
+	radius           float32
+	squashX, squashY float32
+	lungeDX, lungeDY float32
+	gazeX, gazeY     float32
+	flash            bool
+	visual           engine.AgentVisual
 }
 
 type screenPt struct {
@@ -31,7 +35,7 @@ type Arena struct {
 	order []drawAgent
 
 	atlas       *ebiten.Image
-	spriteSubs  [roleSlots + 1]*ebiten.Image
+	spriteSubs  [atlasSlots]*ebiten.Image
 	spriteTheme *Theme
 	op          ebiten.DrawImageOptions
 
@@ -52,6 +56,7 @@ type Arena struct {
 	smoothFrame int
 	lastCam     Camera
 	lastTick    int
+	lastEventID int
 	lastDraw    time.Time
 
 	sepOrig    []screenPt
@@ -63,13 +68,23 @@ type Arena struct {
 }
 
 type smoothPos struct {
-	x, y     float32
-	frame    int
-	spawnAge float64
+	x, y        float32
+	frame       int
+	spawnAge    float64
+	gazeX       float32
+	gazeY       float32
+	eatTimer    float64
+	splitTimer  float64
+	impactTimer float64
+	lungeX      float32
+	lungeY      float32
+	flashFrames int
 }
 
 const (
 	roleSlots     = 9
+	pupilSlot     = roleSlots + 1
+	atlasSlots    = roleSlots + 2
 	ringSlots     = 6
 	sepBuckets    = 1024
 	spriteSize    = 64
@@ -207,6 +222,184 @@ func walkBob(tick, id int, vx, vy, radius float64) (lift, frac float64) {
 	frac = wave * amp
 	lift = radius * 0.10 * frac
 	return lift, frac
+}
+
+func gazeVector(w *engine.World, a *engine.Agent) (gx, gy float64) {
+	if a == nil {
+		return 0, 0
+	}
+	var wx, wy, strength float64
+	if math.Hypot(a.VX, a.VY) > 0.15 {
+		wx, wy = a.VX, a.VY
+		strength = 1.0
+	} else if w != nil && a.Partner > 0 {
+		if idx, ok := w.Find(a.Partner); ok && w.Agents[idx].Alive {
+			p := &w.Agents[idx]
+			wx, wy = p.X-a.X, p.Y-a.Y
+			strength = 0.9
+		}
+	}
+	if strength == 0 && w != nil && a.Target > 0 {
+		if fi, ok := w.FindFood(a.Target); ok && w.Foods[fi].Amount > 0 {
+			f := &w.Foods[fi]
+			wx, wy = f.X-a.X, f.Y-a.Y
+			strength = 0.9
+		} else if ai, ok := w.Find(a.Target); ok && w.Agents[ai].Alive {
+			t := &w.Agents[ai]
+			wx, wy = t.X-a.X, t.Y-a.Y
+			strength = 0.9
+		}
+	}
+	if strength == 0 && a.Heading != 0 {
+		wx, wy = math.Cos(a.Heading), math.Sin(a.Heading)
+		strength = 0.55
+	}
+	if strength == 0 {
+		return 0, 0
+	}
+	sx := (wx - wy) * isoCos
+	sy := (wx + wy) * isoSin
+	d := math.Hypot(sx, sy)
+	if d < 1e-6 {
+		return 0, 0
+	}
+	return (sx / d) * strength, (sy / d) * strength
+}
+
+func blobSquashStretch(bobFrac, eatT, splitT, impactT float64) (sx, sy float64) {
+	sx = 1 - 0.08*bobFrac
+	sy = 1 + 0.10*bobFrac
+	if eatT > 0 {
+		t := clamp(eatT, 0, 1)
+		pulse := math.Sin(t*math.Pi*2) * t * 0.16
+		sx *= 1 + pulse
+		sy *= 1 - pulse*0.85
+	}
+	if splitT > 0 {
+		t := clamp(splitT, 0, 1)
+		wobble := math.Sin(t*math.Pi*2.5) * t * 0.22
+		sx *= 1 + wobble
+		sy *= 1 - wobble*0.85
+	}
+	if impactT > 0 {
+		t := clamp(impactT, 0, 1)
+		imp := t * 0.18
+		sx *= 1 + imp
+		sy *= 1 - imp*0.8
+	}
+	return clamp(sx, 0.72, 1.35), clamp(sy, 0.72, 1.35)
+}
+
+func lungeOffset(lungeX, lungeY, impactT, radius float64) (ox, oy float64) {
+	if impactT <= 0 {
+		return 0, 0
+	}
+	mag := math.Sin(clamp(impactT, 0, 1)*math.Pi) * radius * 0.42
+	return lungeX * mag, lungeY * mag
+}
+
+func isImpactEvent(ev engine.Event) bool {
+	switch ev.Outcome {
+	case engine.OutcomeFight, engine.OutcomeSteal, engine.OutcomePredation,
+		engine.OutcomeDominated, engine.OutcomeCoopBetrayed, engine.OutcomeDefectMutual:
+		return true
+	default:
+		return false
+	}
+}
+
+func (a *Arena) ingestEvents(w *engine.World, tickJump bool) {
+	if a.smooth == nil {
+		a.smooth = make(map[int]smoothPos, len(w.Agents))
+	}
+	if tickJump || w.Tick == 0 {
+		maxID := 0
+		for i := range w.Events {
+			if w.Events[i].ID > maxID {
+				maxID = w.Events[i].ID
+			}
+		}
+		a.lastEventID = maxID
+		for id, sp := range a.smooth {
+			sp.eatTimer = 0
+			sp.splitTimer = 0
+			sp.impactTimer = 0
+			sp.lungeX = 0
+			sp.lungeY = 0
+			sp.flashFrames = 0
+			a.smooth[id] = sp
+		}
+		return
+	}
+	for i := range w.Events {
+		ev := &w.Events[i]
+		if ev.ID <= a.lastEventID {
+			continue
+		}
+		a.lastEventID = ev.ID
+		if w.Tick-ev.StartTick > 15 {
+			continue
+		}
+		switch ev.Kind {
+		case engine.EventFood:
+			if ev.TargetID > 0 {
+				sp := a.smooth[ev.TargetID]
+				sp.eatTimer = 0.22
+				a.smooth[ev.TargetID] = sp
+			}
+		case engine.EventReproduced, engine.EventMutated:
+			if ev.TargetID > 0 {
+				sp := a.smooth[ev.TargetID]
+				sp.splitTimer = 0.30
+				a.smooth[ev.TargetID] = sp
+			}
+		}
+		if isImpactEvent(*ev) {
+			dx := ev.X2 - ev.X
+			dy := ev.Y2 - ev.Y
+			sx := (dx - dy) * isoCos
+			sy := (dx + dy) * isoSin
+			d := math.Hypot(sx, sy)
+			lx, ly := float32(1), float32(0)
+			if d > 1e-4 {
+				lx = float32(sx / d)
+				ly = float32(sy / d)
+			}
+			if ev.TargetID > 0 {
+				sp := a.smooth[ev.TargetID]
+				sp.impactTimer = 0.20
+				sp.lungeX = lx
+				sp.lungeY = ly
+				sp.flashFrames = 3
+				a.smooth[ev.TargetID] = sp
+			}
+			if ev.HasLink {
+				bestID := 0
+				bestD2 := 32.0 * 32.0
+				for j := range w.Agents {
+					ag := &w.Agents[j]
+					if !ag.Alive || ag.ID == ev.TargetID {
+						continue
+					}
+					ddx := ag.X - ev.X2
+					ddy := ag.Y - ev.Y2
+					d2 := ddx*ddx + ddy*ddy
+					if d2 <= bestD2 {
+						bestD2 = d2
+						bestID = ag.ID
+					}
+				}
+				if bestID > 0 {
+					sp := a.smooth[bestID]
+					sp.impactTimer = 0.20
+					sp.lungeX = -lx
+					sp.lungeY = -ly
+					sp.flashFrames = 3
+					a.smooth[bestID] = sp
+				}
+			}
+		}
+	}
 }
 
 func sepBucket(gx, gy int) int {
@@ -400,6 +593,7 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 			}
 		}
 	}
+	a.ingestEvents(w, tickJump)
 
 	order := a.order[:0]
 	for i := range w.Agents {
@@ -419,22 +613,59 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 	sort.Slice(order, func(i, j int) bool { return order[i].a.ID < order[j].a.ID })
 	a.separateDrawAgents(order, cam.Zoom)
 	allowBob := tickDelta > 0 && tickDelta <= 2
+	gazeAlpha := clamp(dt*12, 0.2, 1.0)
+	if alpha == 1 {
+		gazeAlpha = 1.0
+	}
 	for i := range order {
 		da := &order[i]
 		agent := da.a
 		px, py := da.sx, da.sy
 		spawnAge := 0.0
+		gx64, gy64 := gazeVector(w, agent)
+		gx, gy := float32(gx64), float32(gy64)
+		var eatTimer, splitTimer, impactTimer float64
+		var lungeX, lungeY float32
+		var flashFrames int
 		if prev, ok := a.smooth[agent.ID]; ok {
-			spawnAge = prev.spawnAge + dt
-			if spawnAge > 0.6 {
-				spawnAge = 0.6
-			}
-			if alpha < 1 && math.Hypot(float64(px-prev.x), float64(py-prev.y)) <= 80 {
-				px = prev.x + (px-prev.x)*float32(alpha)
-				py = prev.y + (py-prev.y)*float32(alpha)
+			eatTimer = math.Max(0, prev.eatTimer-dt)
+			splitTimer = math.Max(0, prev.splitTimer-dt)
+			impactTimer = math.Max(0, prev.impactTimer-dt)
+			lungeX, lungeY = prev.lungeX, prev.lungeY
+			flashFrames = prev.flashFrames
+			if prev.frame > 0 {
+				spawnAge = prev.spawnAge + dt
+				if spawnAge > 0.6 {
+					spawnAge = 0.6
+				}
+				if alpha < 1 && math.Hypot(float64(px-prev.x), float64(py-prev.y)) <= 80 {
+					px = prev.x + (px-prev.x)*float32(alpha)
+					py = prev.y + (py-prev.y)*float32(alpha)
+				}
+				if gazeAlpha < 1 {
+					gx = prev.gazeX + (gx-prev.gazeX)*float32(gazeAlpha)
+					gy = prev.gazeY + (gy-prev.gazeY)*float32(gazeAlpha)
+				}
 			}
 		}
-		a.smooth[agent.ID] = smoothPos{x: px, y: py, frame: a.smoothFrame, spawnAge: spawnAge}
+		flash := flashFrames > 0
+		if flashFrames > 0 {
+			flashFrames--
+		}
+		a.smooth[agent.ID] = smoothPos{
+			x:           px,
+			y:           py,
+			frame:       a.smoothFrame,
+			spawnAge:    spawnAge,
+			gazeX:       gx,
+			gazeY:       gy,
+			eatTimer:    eatTimer,
+			splitTimer:  splitTimer,
+			impactTimer: impactTimer,
+			lungeX:      lungeX,
+			lungeY:      lungeY,
+			flashFrames: flashFrames,
+		}
 		if spawnAge < 0.5 {
 			da.radius *= float32(0.45 + 1.1*spawnAge)
 		}
@@ -442,10 +673,22 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 		if allowBob {
 			lift, frac = walkBob(w.Tick, agent.ID, agent.VX, agent.VY, float64(da.radius))
 		}
+		eatT := clamp(eatTimer/0.22, 0, 1)
+		splitT := clamp(splitTimer/0.30, 0, 1)
+		impactT := clamp(impactTimer/0.20, 0, 1)
+		sqX, sqY := blobSquashStretch(frac, eatT, splitT, impactT)
+		lox, loy := lungeOffset(float64(lungeX), float64(lungeY), impactT, float64(da.radius))
 		da.sx = px
 		da.sy = py
 		da.bobY = float32(lift)
 		da.bobFrac = float32(frac)
+		da.squashX = float32(sqX)
+		da.squashY = float32(sqY)
+		da.lungeDX = float32(lox)
+		da.lungeDY = float32(loy)
+		da.gazeX = gx
+		da.gazeY = gy
+		da.flash = flash
 	}
 	sort.Slice(order, func(i, j int) bool {
 		if order[i].sy != order[j].sy {
@@ -486,8 +729,8 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 		if da.visual.Alpha <= 0.02 {
 			continue
 		}
-		cx := da.sx
-		cy := da.sy - da.bobY
+		cx := da.sx + da.lungeDX
+		cy := da.sy - da.bobY + da.lungeDY
 		r := da.radius
 
 		role := int(da.visual.Role)
@@ -495,6 +738,16 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 			role = 0
 		}
 		scale := float64(r) / spriteRadius
+		sqX := float64(da.squashX)
+		sqY := float64(da.squashY)
+		if sqX <= 0 {
+			sqX = 1
+		}
+		if sqY <= 0 {
+			sqY = 1
+		}
+		scaleX := scale * sqX
+		scaleY := scale * sqY
 		a.op.GeoM.Reset()
 		a.op.ColorScale.Reset()
 		a.op.Filter = ebiten.FilterLinear
@@ -505,12 +758,33 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 			bTint := float32(1.12 - 0.24*speedNorm)
 			a.op.ColorScale.Scale(rTint, gTint, bTint, 1)
 		}
+		if da.flash {
+			a.op.ColorScale.Scale(4.5, 4.5, 4.5, 1)
+		}
 		if da.visual.Alpha < 0.99 {
 			a.op.ColorScale.ScaleAlpha(da.visual.Alpha)
 		}
-		a.op.GeoM.Scale(scale, scale)
-		a.op.GeoM.Translate(float64(cx)-spriteSize/2*scale, float64(cy)-spriteCenterY*scale)
+		a.op.GeoM.Scale(scaleX, scaleY)
+		a.op.GeoM.Translate(float64(cx)-spriteSize/2*scaleX, float64(cy)-spriteCenterY*scaleY)
 		dst.DrawImage(a.spriteSubs[role], &a.op)
+
+		eyeR := r * 0.24
+		eyeDX := r * 0.35 * float32(sqX)
+		eyeY := cy - r*0.14*float32(sqY)
+		maxShift := eyeR * 0.42
+		for _, sign := range []float32{-1, 1} {
+			px := cx + sign*eyeDX + da.gazeX*maxShift
+			py := eyeY + da.gazeY*maxShift
+			a.op.GeoM.Reset()
+			a.op.ColorScale.Reset()
+			a.op.Filter = ebiten.FilterLinear
+			if da.visual.Alpha < 0.99 {
+				a.op.ColorScale.ScaleAlpha(da.visual.Alpha)
+			}
+			a.op.GeoM.Scale(scale, scale)
+			a.op.GeoM.Translate(float64(px)-spriteSize/2*scale, float64(py)-spriteSize/2*scale)
+			dst.DrawImage(a.spriteSubs[pupilSlot], &a.op)
+		}
 
 		a.appendAccessory(da, cx, cy, r)
 		if isNaturalFood && da.a.Food >= 1 {
@@ -619,7 +893,7 @@ func (a *Arena) ensureSprites(th *Theme) {
 		a.atlas.Deallocate()
 	}
 	a.spriteTheme = th
-	a.atlas = ebiten.NewImage((roleSlots+1)*spriteSize, spriteSize)
+	a.atlas = ebiten.NewImage(atlasSlots*spriteSize, spriteSize)
 	for role := 0; role < roleSlots; role++ {
 		rect := image.Rect(role*spriteSize, 0, (role+1)*spriteSize, spriteSize)
 		sub := a.atlas.SubImage(rect).(*ebiten.Image)
@@ -630,6 +904,11 @@ func (a *Arena) ensureSprites(th *Theme) {
 	shadowSub := a.atlas.SubImage(shadowRect).(*ebiten.Image)
 	drawShadowSprite(shadowSub, th, float32(roleSlots*spriteSize))
 	a.spriteSubs[roleSlots] = shadowSub
+
+	pupilRect := image.Rect(pupilSlot*spriteSize, 0, (pupilSlot+1)*spriteSize, spriteSize)
+	pupilSub := a.atlas.SubImage(pupilRect).(*ebiten.Image)
+	drawPupilSprite(pupilSub, th, float32(pupilSlot*spriteSize))
+	a.spriteSubs[pupilSlot] = pupilSub
 }
 
 func drawShadowSprite(img *ebiten.Image, th *Theme, ox float32) {
@@ -653,13 +932,20 @@ func drawBlobSprite(img *ebiten.Image, th *Theme, role engine.Role, ox float32) 
 	eyeY := cy - spriteRadius*0.14
 	eyeDX := float32(spriteRadius) * 0.35
 	white := color.RGBA{0xFA, 0xFB, 0xFC, 0xFF}
-	pupil := th.Role(engine.RoleCharcoal)
 	for _, sign := range []float32{-1, 1} {
 		ex := cx + sign*eyeDX
 		vector.FillCircle(img, ex, eyeY, eyeR, white, true)
-		vector.FillCircle(img, ex, eyeY, eyeR*0.52, pupil, true)
-		vector.FillCircle(img, ex-eyeR*0.20, eyeY-eyeR*0.20, eyeR*0.18, white, true)
 	}
+}
+
+func drawPupilSprite(img *ebiten.Image, th *Theme, ox float32) {
+	cx := ox + spriteSize/2
+	cy := float32(spriteSize) / 2
+	eyeR := float32(spriteRadius) * 0.24
+	white := color.RGBA{0xFA, 0xFB, 0xFC, 0xFF}
+	pupil := th.Role(engine.RoleCharcoal)
+	vector.FillCircle(img, cx, cy, eyeR*0.52, pupil, true)
+	vector.FillCircle(img, cx-eyeR*0.20, cy-eyeR*0.20, eyeR*0.18, white, true)
 }
 
 // drawRoleSilhouette adds a protruding shape behind the body so different

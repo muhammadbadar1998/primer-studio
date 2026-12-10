@@ -20,6 +20,7 @@ type side struct {
 	eng        *engine.Engine
 	cam        render.Camera
 	arena      render.Arena
+	particles  render.ParticlePool
 	specs      []engine.ParamSpec
 	selectedID int
 	follow     bool
