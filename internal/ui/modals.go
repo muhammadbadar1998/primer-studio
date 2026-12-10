@@ -83,9 +83,16 @@ func toastWidth(textW, screenW float64) float64 {
 	return w
 }
 
+func toastBaseY(lay layout) float64 {
+	if !lay.Timeline.Empty() {
+		return float64(lay.Timeline.Min.Y) - 40
+	}
+	return lay.H - 44
+}
+
 func (a *App) drawToasts(dst *ebiten.Image) {
 	lay := a.lastLayout
-	y := lay.H - 44
+	y := toastBaseY(lay)
 	for i := len(a.toasts) - 1; i >= 0; i-- {
 		t := a.toasts[i]
 		tw, _ := a.tk.txt.Measure(t.text, 10, false, false)

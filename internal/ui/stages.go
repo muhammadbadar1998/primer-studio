@@ -106,7 +106,11 @@ func (a *App) drawStages(dst *ebiten.Image) {
 			if bounds <= 0 {
 				bounds = 800
 			}
-			s.cam.Fit(bounds, board)
+			fitRect := board
+			if a.cinema && board.Dx() > 160 && board.Dy() > 160 {
+				fitRect = image.Rect(board.Min.X+8, board.Min.Y+54, board.Max.X-8, board.Max.Y-48)
+			}
+			s.cam.Fit(bounds, fitRect)
 			s.lastBoard = board
 			s.fitPending = false
 		}
@@ -115,7 +119,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 		posX, posY := a.in.MX, a.in.MY
 		overStageCard := rectContains(s.hudRect, posX, posY) || rectContains(s.legendRect, posX, posY) ||
 			rectContains(s.toolbarRect, posX, posY) || rectContains(s.matchupRect, posX, posY) ||
-			rectContains(s.betRect, posX, posY)
+			rectContains(s.betRect, posX, posY) || rectContains(a.inspectorRect, posX, posY)
 		inBoard := rectContains(board, posX, posY) && !lay.overUI(posX, posY) && !overStageCard && !overlaysOpen
 		if !overlaysOpen && inBoard {
 			if a.in.JustDown {
@@ -313,9 +317,19 @@ func (a *App) drawStages(dst *ebiten.Image) {
 		s.hudRect = hudRect
 		s.matchupRect = image.Rectangle{}
 		s.betRect = image.Rectangle{}
+		inspRect := image.Rectangle{}
+		if a.inspectorOpen && !a.cinema {
+			if !a.inspectorRect.Empty() {
+				if a.inspectorRect.Overlaps(stageRect) {
+					inspRect = a.inspectorRect
+				}
+			} else if lay.StageCount == 1 || i == a.active {
+				inspRect = lay.Inspector
+			}
+		}
 		var calloutAnchor image.Rectangle
 		if len(factions) > 0 {
-			s.matchupRect = a.drawMatchupBar(dst, stageRect, hudRect, lay.Inspector, s, factions)
+			s.matchupRect = a.drawMatchupBar(dst, stageRect, hudRect, inspRect, s, factions)
 			s.betRect = a.drawPickWinnerChips(dst, stageRect, s.matchupRect, s, info.ID, stats.day, factions, i)
 			if !s.betRect.Empty() {
 				calloutAnchor = s.betRect
@@ -323,7 +337,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 				calloutAnchor = s.matchupRect
 			}
 		} else if !a.cinema {
-			calloutAnchor = a.drawStoryBanner(dst, stageRect, hudRect, lay.Inspector, s.spotlight, stats.banner)
+			calloutAnchor = a.drawStoryBanner(dst, stageRect, hudRect, inspRect, s.spotlight, stats.banner)
 		}
 		a.drawCalloutBanner(dst, stageRect, calloutAnchor, s)
 		a.drawStatusStrip(dst, stageRect, s)
@@ -536,20 +550,26 @@ func (a *App) drawToolToolbar(dst *ebiten.Image, stage image.Rectangle, index in
 		tool  engine.GodTool
 		label string
 		tip   string
+		w     int
+		wSm   int
 	}{
-		{engine.ToolInspect, "1 Inspect", "Inspect blobs & pan the board (1 or Esc)."},
-		{engine.ToolDropFood, "2 Food", "Click or drag on the board to drop food pellets (2)."},
-		{engine.ToolSpawn, "3 Spawn", "Click on the board to spawn a module-appropriate entity (3)."},
-		{engine.ToolZap, "4 Zap", "Click a blob to zap, remove, or quarantine it (4)."},
+		{engine.ToolInspect, "1 Inspect", "Inspect blobs & pan the board (1 or Esc).", 78, 68},
+		{engine.ToolDropFood, "2 Food", "Click or drag on the board to drop food pellets (2).", 62, 54},
+		{engine.ToolSpawn, "3 Spawn", "Click on the board to spawn a module-appropriate entity (3).", 68, 60},
+		{engine.ToolZap, "4 Zap", "Click a blob to zap, remove, or quarantine it (4).", 58, 50},
 	}
-	btnW := 66
-	if stage.Dx() < 340 {
-		btnW = 54
-	}
+	compact := stage.Dx() < 340
 	const gap = 4
 	const pad = 4
 	const btnH = 22
-	totalW := len(tools)*btnW + (len(tools)-1)*gap + pad*2
+	totalW := (len(tools)-1)*gap + pad*2
+	for _, item := range tools {
+		if compact {
+			totalW += item.wSm
+		} else {
+			totalW += item.w
+		}
+	}
 	totalH := btnH + pad*2
 	x := stage.Min.X + (stage.Dx()-totalW)/2
 	y := stage.Max.Y - totalH - 8
@@ -563,6 +583,10 @@ func (a *App) drawToolToolbar(dst *ebiten.Image, stage image.Rectangle, index in
 	bx := x + pad
 	by := y + pad
 	for _, item := range tools {
+		btnW := item.w
+		if compact {
+			btnW = item.wSm
+		}
 		r := image.Rect(bx, by, bx+btnW, by+btnH)
 		style := buttonGhost
 		if a.tool == item.tool {
