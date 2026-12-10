@@ -53,7 +53,7 @@ func dayRibbonRect(stage image.Rectangle, textW float64) image.Rectangle {
 	}
 	const h = 24
 	x := stage.Min.X + (stage.Dx()-w)/2
-	y := stage.Max.Y - 48
+	y := stage.Max.Y - 76
 	if y < stage.Min.Y+26 {
 		y = stage.Min.Y + 26
 	}

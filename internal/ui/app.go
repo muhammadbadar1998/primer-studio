@@ -18,20 +18,22 @@ import (
 )
 
 type side struct {
-	eng        *engine.Engine
-	cam        render.Camera
-	arena      render.Arena
-	particles  render.ParticlePool
-	specs      []engine.ParamSpec
-	selectedID int
-	follow     bool
-	scrubbed   int
-	hoverID    int
-	label      string
-	fitPending bool
-	lastBoard  image.Rectangle
-	hudRect    image.Rectangle
-	legendRect image.Rectangle
+	eng          *engine.Engine
+	cam          render.Camera
+	arena        render.Arena
+	particles    render.ParticlePool
+	specs        []engine.ParamSpec
+	selectedID   int
+	follow       bool
+	scrubbed     int
+	hoverID      int
+	label        string
+	fitPending   bool
+	lastBoard    image.Rectangle
+	hudRect      image.Rectangle
+	legendRect   image.Rectangle
+	toolbarRect  image.Rectangle
+	spawnVariant int
 
 	telCache []engine.Telemetry
 	telKey   telemetryCacheKey
@@ -122,6 +124,7 @@ type App struct {
 	showFX            bool
 	debugHUD          bool
 	showSense         bool
+	tool              engine.GodTool
 
 	scatterX string
 	scatterY string
@@ -494,12 +497,24 @@ func (a *App) handleShortcuts(in Input) {
 		a.toggleTheme()
 	case just(ebiten.KeyM):
 		a.toggleMute()
+	case just(ebiten.Key1):
+		a.setTool(engine.ToolInspect)
+	case just(ebiten.Key2):
+		a.setTool(engine.ToolDropFood)
+	case just(ebiten.Key3):
+		a.setTool(engine.ToolSpawn)
+	case just(ebiten.Key4):
+		a.setTool(engine.ToolZap)
 	case just(ebiten.KeyF3):
 		a.debugHUD = !a.debugHUD
 	case just(ebiten.KeyEscape):
 		if a.tk.menuID != "" {
 			a.tk.menuID = ""
 			a.tk.menuRect = image.Rectangle{}
+			return
+		}
+		if a.tool != engine.ToolInspect {
+			a.setTool(engine.ToolInspect)
 			return
 		}
 		if a.inspectorOpen {

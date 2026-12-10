@@ -108,6 +108,10 @@ func (a *App) toggleMute() {
 	}
 }
 
+func (a *App) setTool(t engine.GodTool) {
+	a.tool = t
+}
+
 func (a *App) triggerSupplyShock() bool {
 	s := a.activeSide()
 	if s == nil {
