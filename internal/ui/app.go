@@ -9,6 +9,7 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/muhammadbadar1998/primer-studio/internal/assets"
+	"github.com/muhammadbadar1998/primer-studio/internal/audio"
 	"github.com/muhammadbadar1998/primer-studio/internal/engine"
 	"github.com/muhammadbadar1998/primer-studio/internal/modules"
 	"github.com/muhammadbadar1998/primer-studio/internal/presets"
@@ -42,6 +43,8 @@ type side struct {
 	spotlightID        int
 	spotlightPartnerID int
 	spotlightTicks     int
+	lastSoundEventID   int
+	lastSoundTick      int
 }
 
 type telemetryCacheKey struct {
@@ -91,6 +94,7 @@ type App struct {
 	board   render.Board
 	food    render.FoodRenderer
 	effects render.Effects
+	sfx     *audio.Mixer
 
 	paramRev uint64
 	chartBuf *ebiten.Image
@@ -178,6 +182,7 @@ func NewApp() *App {
 		fonts:             fonts,
 		txt:               render.NewText(fonts),
 		th:                render.DarkTheme(),
+		sfx:               audio.New(),
 		speed:             1,
 		turboTargetDays:   100,
 		playing:           true,
@@ -354,6 +359,11 @@ func (a *App) Update() error {
 	a.frame++
 	fresh := readInput()
 	mergeInput(&a.pending, fresh)
+	if fresh.JustDown || len(fresh.JustKeys) > 0 || len(fresh.Chars) > 0 {
+		if a.sfx != nil {
+			a.sfx.Unlock()
+		}
+	}
 
 	if a.turbo != nil && !a.turbo.Running() {
 		a.turbo = nil
@@ -373,8 +383,15 @@ func (a *App) Update() error {
 			s.eng.Advance(dt*a.speed, 1)
 			didAdvance = true
 		}
-		s.beat.observeDay(s.eng, a.speed, enabled)
+		if s.beat.observeDay(s.eng, a.speed, enabled) && i == a.active && a.sfx != nil {
+			kind := audio.SoundDayEnd
+			if s.beat.summary.Survived == 0 && s.beat.summary.Died > 0 {
+				kind = audio.SoundDramatic
+			}
+			a.sfx.Play(kind, a.speed, a.turbo != nil, s.scrubbed)
+		}
 	}
+	a.pollActiveAudio()
 	if didAdvance {
 		a.stepMs = ema(a.stepMs, elapsedMs(stepStart))
 	}
@@ -400,6 +417,45 @@ func (a *App) Update() error {
 	a.toasts = kept
 	a.updateMs = ema(a.updateMs, elapsedMs(started))
 	return nil
+}
+
+func (a *App) pollActiveAudio() {
+	if a.sfx == nil {
+		return
+	}
+	s := a.activeSide()
+	if s == nil || s.eng == nil || s.scrubbed >= 0 || a.turbo != nil {
+		return
+	}
+	s.eng.View(func(w *engine.World, _ engine.Module) {
+		tickDelta := w.Tick - s.lastSoundTick
+		tickJump := s.lastSoundTick != 0 && (tickDelta < 0 || tickDelta > 15)
+		if tickJump || w.Tick == 0 {
+			maxID := 0
+			for i := range w.Events {
+				if w.Events[i].ID > maxID {
+					maxID = w.Events[i].ID
+				}
+			}
+			s.lastSoundEventID = maxID
+			s.lastSoundTick = w.Tick
+			return
+		}
+		for i := range w.Events {
+			ev := &w.Events[i]
+			if ev.ID <= s.lastSoundEventID {
+				continue
+			}
+			s.lastSoundEventID = ev.ID
+			if w.Tick-ev.StartTick > 15 {
+				continue
+			}
+			if kind, ok := audio.EventSound(*ev); ok {
+				a.sfx.Play(kind, a.speed, a.turbo != nil, s.scrubbed)
+			}
+		}
+		s.lastSoundTick = w.Tick
+	})
 }
 
 func (a *App) handleShortcuts(in Input) {
@@ -436,6 +492,8 @@ func (a *App) handleShortcuts(in Input) {
 		a.showFX = !a.showFX
 	case just(ebiten.KeyT):
 		a.toggleTheme()
+	case just(ebiten.KeyM):
+		a.toggleMute()
 	case just(ebiten.KeyF3):
 		a.debugHUD = !a.debugHUD
 	case just(ebiten.KeyEscape):

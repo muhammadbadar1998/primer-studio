@@ -66,6 +66,20 @@ func (a *App) drawTopBar(dst *ebiten.Image) {
 		a.tk.noteTooltip("Switch between Dark and Light themes (T).")
 	}
 
+	sfxLabel := "SFX"
+	sfxStyle := buttonNormal
+	if a.sfx != nil && a.sfx.Muted() {
+		sfxLabel = "Mute"
+		sfxStyle = buttonDanger
+	}
+	sfxRect := pack.next(42)
+	if a.tk.button(dst, "mute", sfxRect, sfxLabel, sfxStyle) {
+		a.toggleMute()
+	}
+	if a.tk.hover(sfxRect) {
+		a.tk.noteTooltip("Toggle procedural sound effects (M).")
+	}
+
 	splitRect := pack.next(38)
 	splitStyle := buttonNormal
 	if a.split {
