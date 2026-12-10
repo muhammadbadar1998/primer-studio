@@ -39,7 +39,8 @@ func (a *App) drawInspector(dst *ebiten.Image) {
 
 	render.FillRoundRect(dst, float32(rect.Min.X), float32(rect.Min.Y), float32(rect.Dx()), float32(rect.Dy()), 9, render.WithAlpha(a.th.Panel, 0xF8))
 	render.StrokeRoundRect(dst, float32(rect.Min.X), float32(rect.Min.Y), float32(rect.Dx()), float32(rect.Dy()), 9, 1, a.th.Border)
-	a.tk.txt.Draw(dst, info.Title, float64(rect.Min.X)+12, float64(rect.Min.Y)+9, 14, a.th.Text, true, false)
+	title := a.tk.txt.Truncate(info.Title, float64(rect.Dx())-48, 14, true, false)
+	a.tk.txt.Draw(dst, title, float64(rect.Min.X)+12, float64(rect.Min.Y)+9, 14, a.th.Text, true, false)
 	closeRect := image.Rect(rect.Max.X-30, rect.Min.Y+7, rect.Max.X-8, rect.Min.Y+29)
 	if a.tk.button(dst, "insp-close", closeRect, "x", buttonGhost) {
 		a.inspectorOpen = false

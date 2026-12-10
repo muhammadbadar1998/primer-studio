@@ -58,3 +58,15 @@ func TestDrawFrameXLabelAndTicksDoNotOverlapAndStayInBounds(t *testing.T) {
 		t.Fatalf("x label bottom (%v) exceeds ChartBottomPad (%v)", labelY+13, p.Y+p.H+ChartBottomPad)
 	}
 }
+
+func TestVerticalMarkerLabelXClampsInsidePlot(t *testing.T) {
+	const pX, pW, lw = 46.0, 300.0, 72.0
+	left := verticalMarkerLabelX(pX, lw, pX, pW)
+	if left < pX+2 {
+		t.Fatalf("left-edge marker label x=%v escaped left plot edge %v", left, pX+2)
+	}
+	right := verticalMarkerLabelX(pX+pW-4, lw, pX, pW)
+	if right+lw+6 > pX+pW {
+		t.Fatalf("right-edge marker label [%v, %v] escaped right plot edge %v", right, right+lw+6, pX+pW)
+	}
+}

@@ -209,3 +209,36 @@ func TestKeyETogglesFX(t *testing.T) {
 		t.Fatal("KeyE did not re-enable FX")
 	}
 }
+
+func TestGroupColorMatchesStageRoles(t *testing.T) {
+	th := render.DarkTheme()
+	checks := []struct {
+		key  string
+		role engine.Role
+	}{
+		{"hawk", engine.RoleAlert},
+		{"dove", engine.RoleSky},
+		{"rock", engine.RoleSecondary},
+		{"paper", engine.RoleSky},
+		{"scissors", engine.RoleTertiary},
+		{"i", engine.RoleAlert},
+		{"ac", engine.RoleTertiary},
+		{"ad", engine.RoleAlert},
+		{"grudger", engine.RolePurple},
+	}
+	for _, tc := range checks {
+		if got, want := groupColor(th, tc.key, 0), th.Role(tc.role); got != want {
+			t.Fatalf("groupColor(%q) = %v, want %v (%s)", tc.key, got, want, tc.role)
+		}
+	}
+
+	var d0, d1 engine.Telemetry
+	d0.AddGroup("ac", "Always Cooperate", 10)
+	d0.AddGroup("random", "Random", 0)
+	d1.AddGroup("ac", "Always Cooperate", 12)
+	d1.AddGroup("random", "Random", 0)
+	series := groupSeries([]engine.Telemetry{d0, d1}, th)
+	if len(series) != 1 || series[0].Label != "Always Cooperate" {
+		t.Fatalf("groupSeries did not filter permanently zero group: %+v", series)
+	}
+}

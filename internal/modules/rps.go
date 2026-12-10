@@ -302,13 +302,17 @@ func MorphName(morph int) string {
 }
 
 func (m *RPS) DescribeAgent(w *engine.World, a *engine.Agent) engine.AgentInfo {
+	lastOpp := "None"
+	if a.LastOpponent != 0 {
+		lastOpp = fmt.Sprintf("#%d", a.LastOpponent)
+	}
 	return engine.AgentInfo{
-		Title: fmt.Sprintf("Agent #%d", a.ID),
+		Title: fmt.Sprintf("%s #%d", MorphName(a.Morph), a.ID),
 		Fields: []engine.InfoField{
 			{Label: "Morph", Value: MorphName(a.Morph)},
 			{Label: "Generation", Value: fmt.Sprintf("%d", a.Generation)},
 			{Label: "Payoff today", Value: fmt.Sprintf("%.2f", a.DailyPayoff)},
-			{Label: "Last opponent", Value: fmt.Sprintf("%d", a.LastOpponent)},
+			{Label: "Last opponent", Value: lastOpp},
 			{Label: "Age", Value: fmt.Sprintf("%d days", a.AgeDays)},
 			{Label: "Offspring", Value: fmt.Sprintf("%d", a.Offspring)},
 		},

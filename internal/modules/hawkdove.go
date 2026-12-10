@@ -438,15 +438,19 @@ func (m *HawkDove) DescribeAgent(w *engine.World, a *engine.Agent) engine.AgentI
 	if a.Strategy == 0 {
 		strategy = "Hawk"
 	}
+	lastOpp := "None"
+	if a.LastOpponent != 0 {
+		lastOpp = fmt.Sprintf("#%d", a.LastOpponent)
+	}
 	return engine.AgentInfo{
-		Title: fmt.Sprintf("Agent #%d", a.ID),
+		Title: fmt.Sprintf("%s #%d", strategy, a.ID),
 		Fields: []engine.InfoField{
 			{Label: "Strategy", Value: strategy},
 			{Label: "Generation", Value: fmt.Sprintf("%d", a.Generation)},
 			{Label: "Energy", Value: fmt.Sprintf("%.1f", a.Energy)},
 			{Label: "Food today", Value: fmt.Sprintf("%.2f", a.Food)},
 			{Label: "Offspring", Value: fmt.Sprintf("%d", a.Offspring)},
-			{Label: "Last opponent", Value: fmt.Sprintf("%d", a.LastOpponent)},
+			{Label: "Last opponent", Value: lastOpp},
 			{Label: "Last payoff", Value: fmt.Sprintf("%.2f", a.DailyPayoff)},
 		},
 		Log: describeLog(a),

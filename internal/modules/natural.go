@@ -420,11 +420,28 @@ func (m *Natural) Formulas() []engine.FormulaLine {
 }
 
 func (m *Natural) DescribeAgent(w *engine.World, a *engine.Agent) engine.AgentInfo {
-	info := engine.AgentInfo{Title: fmt.Sprintf("Agent #%d", a.ID)}
+	role := "Steady"
+	if engine.Bool(m.params, "predation", false) && a.Size > 1.15 {
+		role = "Predator"
+	} else if a.Speed > 1.15 {
+		role = "Fast"
+	}
+	parent := "Founder"
+	if a.ParentID != 0 {
+		parent = fmt.Sprintf("#%d", a.ParentID)
+	}
+	status := "Foraging"
+	if a.Food >= engine.Float(m.params, "reproduction_threshold", 2) {
+		status = "Ready to reproduce"
+	} else if a.Food >= 1 {
+		status = "Sated (returning)"
+	}
+	info := engine.AgentInfo{Title: fmt.Sprintf("%s #%d", role, a.ID)}
 	info.Fields = append(info.Fields,
+		engine.InfoField{Label: "Status", Value: status},
 		engine.InfoField{Label: "Generation", Value: fmt.Sprintf("%d", a.Generation)},
-		engine.InfoField{Label: "Parent", Value: fmt.Sprintf("%d", a.ParentID)},
-		engine.InfoField{Label: "Lineage", Value: fmt.Sprintf("%d", a.Lineage)},
+		engine.InfoField{Label: "Parent", Value: parent},
+		engine.InfoField{Label: "Lineage", Value: fmt.Sprintf("#%d", a.Lineage)},
 		engine.InfoField{Label: "Age", Value: fmt.Sprintf("%d days", a.AgeDays)},
 		engine.InfoField{Label: "Energy", Value: fmt.Sprintf("%.1f", a.Energy)},
 		engine.InfoField{Label: "Food today", Value: fmt.Sprintf("%.0f", a.FoodEatenToday)},

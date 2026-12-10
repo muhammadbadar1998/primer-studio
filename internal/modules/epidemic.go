@@ -431,15 +431,32 @@ func (m *Epidemic) Formulas() []engine.FormulaLine {
 }
 
 func (m *Epidemic) DescribeAgent(w *engine.World, a *engine.Agent) engine.AgentInfo {
+	state := StateName(a.InfectionState)
+	symptoms := "—"
+	if a.InfectionState == StateE || a.InfectionState == StateI {
+		if a.Symptomatic {
+			symptoms = "Symptomatic"
+		} else {
+			symptoms = "Asymptomatic"
+		}
+	}
+	quar := "No"
+	if a.Quarantined {
+		quar = "Yes"
+	}
+	nextTrans := "—"
+	if a.InfectionState != StateS && a.InfectiousUntil > w.Tick {
+		days := float64(a.InfectiousUntil-w.Tick) / float64(max(1, w.TicksPerDay))
+		nextTrans = fmt.Sprintf("in %.1f days", days)
+	}
 	return engine.AgentInfo{
-		Title: fmt.Sprintf("Agent #%d", a.ID),
+		Title: fmt.Sprintf("%s #%d", state, a.ID),
 		Fields: []engine.InfoField{
-			{Label: "State", Value: StateName(a.InfectionState)},
-			{Label: "Community", Value: fmt.Sprintf("%d", a.Community)},
-			{Label: "Asymptomatic", Value: fmt.Sprintf("%v", !a.Symptomatic)},
-			{Label: "Quarantined", Value: fmt.Sprintf("%v", a.Quarantined)},
-			{Label: "Infected tick", Value: fmt.Sprintf("%d", a.InfectedTick)},
-			{Label: "Infectious until", Value: fmt.Sprintf("%d", a.InfectiousUntil)},
+			{Label: "State", Value: state},
+			{Label: "Community", Value: fmt.Sprintf("Community %c", 'A'+a.Community)},
+			{Label: "Symptoms", Value: symptoms},
+			{Label: "Quarantined", Value: quar},
+			{Label: "Next transition", Value: nextTrans},
 			{Label: "Age", Value: fmt.Sprintf("%d days", a.AgeDays)},
 		},
 		Log: describeLog(a),
