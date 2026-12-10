@@ -28,7 +28,7 @@ var marketSpecs = []engine.ParamSpec{
 	floatSpec("tax", "Per-unit tax (negative = subsidy)", "Interventions", "Policy", 0, -50, 50, 0.5, engine.ApplyLive),
 	floatSpec("shock_multiplier", "Supply shock multiplier", "Interventions", "Shock", 1.4, 1, 5, 0.05, engine.ApplyLive),
 	boolSpec("exit_enabled", "Seller exit", "Interventions", "Shock", false, engine.ApplyLive),
-	floatSpec("plaza_radius", "Plaza radius", "Environment", "Plaza", 90, 20, 300, 5, engine.ApplyLive),
+	floatSpec("plaza_radius", "Market half-width", "Environment", "Plaza", 220, 20, 360, 5, engine.ApplyLive),
 	intSpec("max_agents", "Maximum agents", "Rules", "Limits", 1000, 10, 2000, engine.ApplyLive),
 }
 
@@ -87,7 +87,7 @@ func (m *Market) Init(w *engine.World) {
 	buyers := engine.Int(p, "buyer_count", 55)
 	sellers := engine.Int(p, "seller_count", 55)
 	center := w.Bounds / 2
-	radius := engine.Float(p, "plaza_radius", 90)
+	radius := engine.Float(p, "plaza_radius", 220)
 	westLo := 35.0
 	westHi := math.Max(55, center-radius-25)
 	eastLo := math.Min(w.Bounds-55, center+radius+25)
@@ -135,11 +135,46 @@ func (m *Market) resetDay() {
 	m.volume, m.priceSum, m.cs, m.ps, m.taxRevenue, m.revenue = 0, 0, 0, 0, 0, 0
 }
 
+func marketGrid(bounds, r float64, n int) (cols, rows int) {
+	if n < 1 {
+		n = 1
+	}
+	span := 2 * r
+	cols = max(1, int(span/88))
+	maxCols := max(1, int(span/56))
+	for cols < maxCols && float64((n+cols-1)/cols)*36 > span {
+		cols++
+	}
+	rows = max(1, (n+cols-1)/cols)
+	return cols, rows
+}
+
+func marketLanes(bounds, r float64, n int) int {
+	cols, _ := marketGrid(bounds, r, n)
+	return cols
+}
+
+// marketStall returns buyer and seller home positions for pair i of n inside a
+// square market of half-width r centred on the board.
+func marketStall(bounds, r float64, i, n int) (bx, by, sx, sy float64) {
+	center := bounds / 2
+	span := 2 * r
+	cols, rows := marketGrid(bounds, r, n)
+	col := i % cols
+	row := i / cols
+	laneX := center - r + (float64(col)+0.5)*span/float64(cols)
+	rowY := center - r + (float64(row)+0.5)*span/float64(rows)
+	bx = clamp(laneX-14, 12, bounds-12)
+	by = clamp(rowY, 12, bounds-12)
+	sx = clamp(laneX+14, 12, bounds-12)
+	sy = by
+	return bx, by, sx, sy
+}
+
 func (m *Market) BeginDay(w *engine.World) {
 	p := m.params
 	m.applyShock(w)
 	m.resetDay()
-	center := w.Bounds / 2
 	m.maxWTP = 0
 	for i := range w.Agents {
 		a := &w.Agents[i]
@@ -168,30 +203,22 @@ func (m *Market) BeginDay(w *engine.World) {
 	w.RNG.Shuffle(len(buyers), func(i, j int) { buyers[i], buyers[j] = buyers[j], buyers[i] })
 	w.RNG.Shuffle(len(sellers), func(i, j int) { sellers[i], sellers[j] = sellers[j], sellers[i] })
 	pairs := min(len(buyers), len(sellers))
-	radius := engine.Float(p, "plaza_radius", 90)
-	innerR := radius * 0.52
-	outerR := radius * 0.86
+	radius := engine.Float(p, "plaza_radius", 220)
 	for i := 0; i < pairs; i++ {
-		ringR := outerR
-		if i%2 == 1 {
-			ringR = innerR
-		}
-		angle := 2 * math.Pi * float64(i) / float64(max(1, pairs))
-		px := center + math.Cos(angle)*ringR
-		py := center + math.Sin(angle)*ringR
+		bx, by, sx, sy := marketStall(w.Bounds, radius, i, pairs)
 		bi, _ := w.Find(buyers[i])
 		si, _ := w.Find(sellers[i])
 		w.Agents[bi].Partner = sellers[i]
 		w.Agents[si].Partner = buyers[i]
-		w.Agents[bi].HomeX, w.Agents[bi].HomeY = clamp(px-9, 12, w.Bounds-12), clamp(py, 12, w.Bounds-12)
-		w.Agents[si].HomeX, w.Agents[si].HomeY = clamp(px+9, 12, w.Bounds-12), clamp(py, 12, w.Bounds-12)
+		w.Agents[bi].HomeX, w.Agents[bi].HomeY = bx, by
+		w.Agents[si].HomeX, w.Agents[si].HomeY = sx, sy
 	}
 }
 
 func (m *Market) Step(w *engine.World) {
 	m.applyShock(w)
 	center := w.Bounds / 2
-	radius := engine.Float(m.params, "plaza_radius", 90)
+	radius := engine.Float(m.params, "plaza_radius", 220)
 	for i := range w.Agents {
 		a := &w.Agents[i]
 		if !a.Alive {
@@ -538,12 +565,48 @@ func (m *Market) Visual(w *engine.World, a *engine.Agent) engine.AgentVisual {
 
 func (m *Market) Overlays(w *engine.World) []engine.Overlay {
 	center := w.Bounds / 2
-	radius := engine.Float(m.params, "plaza_radius", 90)
-	return []engine.Overlay{
-		{Kind: engine.OverlayPlaza, X: center, Y: center, Radius: radius, Color: engine.RoleYellow, Label: "Market plaza"},
-		{Kind: engine.OverlayLabel, X: clamp(center-radius-58, 30, w.Bounds-30), Y: center, Color: engine.RolePrimary, Label: "Buyers"},
-		{Kind: engine.OverlayLabel, X: clamp(center+radius+58, 30, w.Bounds-30), Y: center, Color: engine.RoleSecondary, Label: "Sellers"},
+	radius := engine.Float(m.params, "plaza_radius", 220)
+	buyers, sellers := 0, 0
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		if !a.Alive {
+			continue
+		}
+		if a.Kind == 0 {
+			buyers++
+		} else {
+			sellers++
+		}
 	}
+	pairs := max(1, min(buyers, sellers))
+	cols := marketLanes(w.Bounds, radius, pairs)
+	span := 2 * radius
+	out := make([]engine.Overlay, 0, cols+3)
+	out = append(out, engine.Overlay{
+		Kind:  engine.OverlayRect,
+		X:     center - radius,
+		Y:     center - radius,
+		X2:    center + radius,
+		Y2:    center + radius,
+		Color: engine.RoleYellow,
+		Label: "Market lanes",
+	})
+	for col := 0; col < cols; col++ {
+		laneX := center - radius + (float64(col)+0.5)*span/float64(cols)
+		out = append(out, engine.Overlay{
+			Kind:  engine.OverlayRect,
+			X:     laneX - 30,
+			Y:     center - radius,
+			X2:    laneX + 30,
+			Y2:    center + radius,
+			Color: engine.RoleYellow,
+		})
+	}
+	out = append(out,
+		engine.Overlay{Kind: engine.OverlayLabel, X: clamp(center-radius-58, 30, w.Bounds-30), Y: center, Color: engine.RolePrimary, Label: "Buyers"},
+		engine.Overlay{Kind: engine.OverlayLabel, X: clamp(center+radius+58, 30, w.Bounds-30), Y: center, Color: engine.RoleSecondary, Label: "Sellers"},
+	)
+	return out
 }
 
 func (m *Market) Story(w *engine.World) engine.StageStory {

@@ -19,7 +19,7 @@ var epidemicSpecs = []engine.ParamSpec{
 	intSpec("population", "Population", "Presets", "World", 200, 10, 800, engine.ApplyRestart),
 	intSpec("communities", "Communities", "Presets", "World", 2, 2, 4, engine.ApplyRestart),
 	floatSpec("bridge_rate", "Daily travel rate", "Rules", "Communities", 0.01, 0, 1, 0.005, engine.ApplyLive),
-	floatSpec("transmission_radius", "Transmission radius", "Rules", "Transmission", 18, 4, 120, 1, engine.ApplyLive),
+	floatSpec("transmission_radius", "Transmission radius", "Rules", "Transmission", 28, 4, 120, 1, engine.ApplyLive),
 	floatSpec("beta", "Daily transmission β", "Rules", "Transmission", 0.35, 0, 1, 0.01, engine.ApplyLive),
 	intSpec("incubation_days", "Incubation days", "Rules", "Disease", 3, 0, 40, engine.ApplyLive),
 	intSpec("infectious_days", "Infectious days", "Rules", "Disease", 7, 1, 60, engine.ApplyLive),
@@ -41,6 +41,7 @@ var epidemicSpecs = []engine.ParamSpec{
 type Epidemic struct {
 	params     engine.Params
 	centers    [][2]float64
+	commRadius float64
 	cumulative int
 	peak       float64
 	rt         float64
@@ -77,13 +78,42 @@ func (m *Epidemic) Clone() engine.Module {
 	return &out
 }
 
+// communityLayout returns the ring radius for community centers and the
+// radius of each community disc so communities fill the board without overlapping.
+func communityLayout(bounds float64, n int) (ring, radius float64) {
+	switch {
+	case n <= 1:
+		return 0, bounds * 0.3
+	case n == 2:
+		return bounds * 0.26, bounds * 0.24
+	default:
+		ring = bounds * 0.28
+		radius = math.Min(bounds*0.2, ring*math.Sin(math.Pi/float64(n))*0.92)
+		return ring, radius
+	}
+}
+
+func (m *Epidemic) homeInCommunity(w *engine.World, c int) (float64, float64) {
+	center := m.centers[c]
+	radius := m.commRadius
+	if radius <= 0 {
+		_, radius = communityLayout(w.Bounds, len(m.centers))
+	}
+	ang := w.RNG.Float64() * 2 * math.Pi
+	rr := radius * 0.9 * math.Sqrt(w.RNG.Float64())
+	x := clamp(center[0]+math.Cos(ang)*rr, 12, w.Bounds-12)
+	y := clamp(center[1]+math.Sin(ang)*rr, 12, w.Bounds-12)
+	return x, y
+}
+
 func (m *Epidemic) Init(w *engine.World) {
 	p := m.params
 	w.MaxAgents = engine.Int(p, "max_agents", w.MaxAgents)
 	n := engine.Int(p, "communities", 2)
 	m.centers = m.centers[:0]
 	cx, cy := w.Bounds/2, w.Bounds/2
-	ring := w.Bounds * 0.3
+	ring, radius := communityLayout(w.Bounds, n)
+	m.commRadius = radius
 	for i := 0; i < n; i++ {
 		angle := 2 * math.Pi * float64(i) / float64(n)
 		m.centers = append(m.centers, [2]float64{cx + math.Cos(angle)*ring, cy + math.Sin(angle)*ring})
@@ -93,9 +123,7 @@ func (m *Epidemic) Init(w *engine.World) {
 	infected := engine.Int(p, "initial_infected", 5)
 	for i := 0; i < pop; i++ {
 		community := i % n
-		center := m.centers[community]
-		x := center[0] + w.RNG.Range(-w.Bounds*0.12, w.Bounds*0.12)
-		y := center[1] + w.RNG.Range(-w.Bounds*0.12, w.Bounds*0.12)
+		x, y := m.homeInCommunity(w, community)
 		a := engine.Agent{
 			X: x, Y: y, HomeX: x, HomeY: y, Size: 1, Speed: 1, Sense: 40,
 			Energy: 100, Community: community, Generation: 1, InfectionState: StateS,
@@ -136,9 +164,7 @@ func (m *Epidemic) BeginDay(w *engine.World) {
 			}
 			n := max(1, len(m.centers))
 			c := w.RNG.Intn(n)
-			center := m.centers[c]
-			x := center[0] + w.RNG.Range(-w.Bounds*0.1, w.Bounds*0.1)
-			y := center[1] + w.RNG.Range(-w.Bounds*0.1, w.Bounds*0.1)
+			x, y := m.homeInCommunity(w, c)
 			w.AddAgent(engine.Agent{X: x, Y: y, HomeX: x, HomeY: y, Size: 1, Speed: 1, Sense: 40, Energy: 100, Community: c, Generation: 1})
 		}
 	}
@@ -150,9 +176,7 @@ func (m *Epidemic) BeginDay(w *engine.World) {
 				continue
 			}
 			a.Community = (a.Community + 1) % len(m.centers)
-			center := m.centers[a.Community]
-			a.HomeX = center[0] + w.RNG.Range(-w.Bounds*0.1, w.Bounds*0.1)
-			a.HomeY = center[1] + w.RNG.Range(-w.Bounds*0.1, w.Bounds*0.1)
+			a.HomeX, a.HomeY = m.homeInCommunity(w, a.Community)
 			m.travelers++
 		}
 	}
@@ -246,7 +270,7 @@ func (m *Epidemic) Step(w *engine.World) {
 		}
 	}
 	beta := engine.Float(p, "beta", 0)
-	radius := engine.Float(p, "transmission_radius", 18)
+	radius := engine.Float(p, "transmission_radius", 28)
 	distancing := engine.Float(p, "distancing", 0)
 	asympFactor := engine.Float(p, "asymptomatic_factor", 0.5)
 	for i := range w.Agents {
@@ -334,7 +358,7 @@ func (m *Epidemic) updateMetrics(w *engine.World) {
 		}
 	}
 	effBeta := engine.Float(p, "beta", 0) * (1 - engine.Float(p, "distancing", 0))
-	radius := engine.Float(p, "transmission_radius", 18)
+	radius := engine.Float(p, "transmission_radius", 28)
 	density := float64(alive) / (w.Bounds * w.Bounds)
 	contacts := density * math.Pi * radius * radius
 	r0 := effBeta * contacts * float64(engine.Int(p, "infectious_days", 7))
@@ -395,7 +419,7 @@ func (m *Epidemic) Telemetry(w *engine.World) engine.Telemetry {
 	}
 	p := m.params
 	effBeta := engine.Float(p, "beta", 0) * (1 - engine.Float(p, "distancing", 0))
-	radius := engine.Float(p, "transmission_radius", 18)
+	radius := engine.Float(p, "transmission_radius", 28)
 	density := float64(t.Population) / (w.Bounds * w.Bounds)
 	contacts := density * math.Pi * radius * radius
 	r0 := R0(effBeta, contacts, float64(engine.Int(p, "infectious_days", 7)))
@@ -500,6 +524,10 @@ func (m *Epidemic) Overlays(w *engine.World) []engine.Overlay {
 			active[a.Community]++
 		}
 	}
+	commR := m.commRadius
+	if commR <= 0 {
+		_, commR = communityLayout(w.Bounds, len(m.centers))
+	}
 	out := make([]engine.Overlay, 0, len(m.centers)*2+1)
 	for idx, c := range m.centers {
 		letter := string(rune('A' + idx))
@@ -509,7 +537,7 @@ func (m *Epidemic) Overlays(w *engine.World) []engine.Overlay {
 			label = fmt.Sprintf("Community %s · %d active", letter, active[idx])
 			clr = engine.RoleAlert
 		}
-		out = append(out, engine.Overlay{Kind: engine.OverlayCircle, X: c[0], Y: c[1], Radius: w.Bounds * 0.12, Color: clr, Label: label})
+		out = append(out, engine.Overlay{Kind: engine.OverlayCircle, X: c[0], Y: c[1], Radius: commR, Color: clr, Label: label})
 	}
 	for i := 0; i+1 < len(m.centers); i++ {
 		out = append(out, engine.Overlay{Kind: engine.OverlayBridge, X: m.centers[i][0], Y: m.centers[i][1], X2: m.centers[i+1][0], Y2: m.centers[i+1][1], Color: engine.RoleNeutral})

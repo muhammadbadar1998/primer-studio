@@ -109,7 +109,7 @@ func (m *PD) Init(w *engine.World) {
 	trees := max(1, engine.Int(p, "trees", 6))
 	m.trees = m.trees[:0]
 	cx, cy := w.Bounds/2, w.Bounds/2
-	ring := w.Bounds * 0.27
+	ring := w.Bounds * 0.3
 	jitter := w.Bounds * 0.04
 	for i := 0; i < trees; i++ {
 		if trees == 1 {
@@ -278,17 +278,24 @@ func (m *PD) pairAgents(w *engine.World) {
 		slot := slotAtTree[ti]
 		slotAtTree[ti]++
 		nAt := max(1, perTree[ti])
-		ang := 2 * math.Pi * float64(slot) / float64(nAt)
-		ringR := 32.0 + 18.0*float64(slot/8)
+		const perRing = 6
+		ringIdx := slot / perRing
+		inRing := slot % perRing
+		countInRing := min(perRing, nAt-ringIdx*perRing)
+		if countInRing < 1 {
+			countInRing = 1
+		}
+		ang := 2*math.Pi*float64(inRing)/float64(countInRing) + float64(ringIdx)*0.52
+		ringR := 58.0 + 42.0*float64(ringIdx)
 		bx := clamp(spot.X+math.Cos(ang)*ringR, 20, w.Bounds-20)
 		by := clamp(spot.Y+math.Sin(ang)*ringR, 20, w.Bounds-20)
 		tx, ty := -math.Sin(ang), math.Cos(ang)
 		ai, _ := w.Find(pair[0])
 		bi, _ := w.Find(pair[1])
-		w.Agents[ai].HomeX = clamp(bx-tx*8, 12, w.Bounds-12)
-		w.Agents[ai].HomeY = clamp(by-ty*8, 12, w.Bounds-12)
-		w.Agents[bi].HomeX = clamp(bx+tx*8, 12, w.Bounds-12)
-		w.Agents[bi].HomeY = clamp(by+ty*8, 12, w.Bounds-12)
+		w.Agents[ai].HomeX = clamp(bx-tx*16, 12, w.Bounds-12)
+		w.Agents[ai].HomeY = clamp(by-ty*16, 12, w.Bounds-12)
+		w.Agents[bi].HomeX = clamp(bx+tx*16, 12, w.Bounds-12)
+		w.Agents[bi].HomeY = clamp(by+ty*16, 12, w.Bounds-12)
 	}
 }
 
@@ -606,9 +613,44 @@ func (m *PD) Visual(w *engine.World, a *engine.Agent) engine.AgentVisual {
 }
 
 func (m *PD) Overlays(w *engine.World) []engine.Overlay {
-	out := make([]engine.Overlay, 0, len(m.trees))
+	out := make([]engine.Overlay, 0, len(m.trees)+len(w.Agents)/2)
 	for _, t := range m.trees {
 		out = append(out, engine.Overlay{Kind: engine.OverlayTree, X: t.X, Y: t.Y, Radius: 14, Color: engine.RoleTertiary, Label: "Meeting tree"})
+	}
+	rounds := max(1, engine.Int(m.params, "rounds", 6))
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		if !a.Alive || a.Partner == 0 || a.ID >= a.Partner {
+			continue
+		}
+		pi, ok := w.Find(a.Partner)
+		if !ok || !w.Agents[pi].Alive {
+			continue
+		}
+		partner := &w.Agents[pi]
+		clr := engine.RoleNeutral
+		if a.Target > 0 {
+			switch {
+			case a.LastOwnAction == ActionCooperate && a.LastOppAction == ActionCooperate:
+				clr = engine.RoleTertiary
+			case a.LastOwnAction == ActionDefect && a.LastOppAction == ActionDefect:
+				clr = engine.RoleAlert
+			default:
+				clr = engine.RoleSecondary
+			}
+		}
+		count := a.Target
+		if count > rounds {
+			count = rounds
+		}
+		out = append(out, engine.Overlay{
+			Kind:  engine.OverlayRoundDots,
+			X:     (a.HomeX + partner.HomeX) / 2,
+			Y:     (a.HomeY + partner.HomeY) / 2,
+			Color: clr,
+			Count: count,
+			Total: rounds,
+		})
 	}
 	return out
 }
