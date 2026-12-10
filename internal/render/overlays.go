@@ -33,6 +33,7 @@ func DrawOverlays(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, overlays 
 			sx, sy := cam.WorldToScreen(o.X, o.Y)
 			cx, cy := float32(sx), float32(sy)
 			scale := float32(cam.Zoom)
+			FillEllipse(dst, cx, cy, 6.5*scale, 2.8*scale, WithAlpha(th.Shadow, 0x58))
 			vector.StrokeLine(dst, cx, cy, cx, cy-10*scale, 2*scale, shade(clr, 0.55), true)
 			vector.FillCircle(dst, cx, cy-13*scale, 5.5*scale, WithAlpha(clr, 0xE8), true)
 			vector.FillCircle(dst, cx-3*scale, cy-11*scale, 3.4*scale, WithAlpha(shade(clr, 1.18), 0xC8), true)
@@ -45,6 +46,21 @@ func DrawOverlays(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, overlays 
 			FillEllipse(dst, float32(sx), float32(sy), rx, ry, WithAlpha(clr, 0x26))
 			StrokeEllipse(dst, float32(sx), float32(sy), rx, ry, 1.5, WithAlpha(clr, 0x90))
 			StrokeEllipse(dst, float32(sx), float32(sy), rx*0.65, ry*0.65, 1, WithAlpha(clr, 0x55))
+			awnW := float32(clamp(12*cam.Zoom, 6, 16))
+			awnH := float32(clamp(6*cam.Zoom, 3, 8))
+			stallColors := [4]color.RGBA{
+				th.Role(engine.RoleSecondary),
+				th.Role(engine.RolePrimary),
+				th.Role(engine.RoleTertiary),
+				th.Role(engine.RoleAlert),
+			}
+			offs := [4][2]float32{{0, -ry * 0.92}, {rx * 0.92, 0}, {0, ry * 0.92}, {-rx * 0.92, 0}}
+			for idx, off := range offs {
+				ax := float32(sx) + off[0]
+				ay := float32(sy) + off[1]
+				FillEllipse(dst, ax, ay+awnH*0.6, awnW*0.62, awnH*0.42, WithAlpha(th.Shadow, 0x50))
+				FillRoundRect(dst, ax-awnW/2, ay-awnH/2, awnW, awnH, 2.5, WithAlpha(stallColors[idx], 0xD8))
+			}
 		case engine.OverlayBridge:
 			sx0, sy0 := cam.WorldToScreen(o.X, o.Y)
 			sx1, sy1 := cam.WorldToScreen(o.X2, o.Y2)

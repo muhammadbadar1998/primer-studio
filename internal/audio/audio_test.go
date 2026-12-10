@@ -153,3 +153,52 @@ func TestMixerLazyUnlockHeadlessSafe(t *testing.T) {
 		t.Fatal("Play before Unlock consumed limiter voice slot")
 	}
 }
+
+func TestAmbientNoteSynthesisAndScheduler(t *testing.T) {
+	if got := SynthesizeAmbientNote(-1, SampleRate); got != nil {
+		t.Fatalf("SynthesizeAmbientNote(-1) = %d, want nil", len(got))
+	}
+	for i := 0; i < ambientNoteCount; i++ {
+		pcm := SynthesizeAmbientNote(i, SampleRate)
+		if len(pcm) == 0 || len(pcm)%4 != 0 {
+			t.Fatalf("ambient note %d invalid PCM len %d", i, len(pcm))
+		}
+		if !bytes.Equal(pcm, SynthesizeAmbientNote(i, SampleRate)) {
+			t.Fatalf("ambient note %d non-deterministic", i)
+		}
+		peak := PeakAmplitude(pcm)
+		if peak <= 0.05 || peak > 0.40 {
+			t.Fatalf("ambient note %d peak = %.3f, want in (0.05, 0.40]", i, peak)
+		}
+	}
+
+	s := NewAmbientScheduler(true)
+	t0 := time.Unix(2000, 0)
+	if _, ok := s.NextNote(t0, false, 1.0, false, -1, 50); ok {
+		t.Fatal("ambient scheduler should not play while paused")
+	}
+	if _, ok := s.NextNote(t0, true, 5.0, false, -1, 50); ok {
+		t.Fatal("ambient scheduler should not play at 5x speed")
+	}
+	if _, ok := s.NextNote(t0, true, 1.0, false, -1, 0); ok {
+		t.Fatal("ambient scheduler should not play when population == 0")
+	}
+
+	if s.Interval(10) <= s.Interval(140) {
+		t.Fatalf("expected faster interval at high population: pop10=%v pop140=%v", s.Interval(10), s.Interval(140))
+	}
+	if idx, ok := s.NextNote(t0, true, 1.0, false, -1, 140); !ok || idx < 0 || idx >= ambientNoteCount {
+		t.Fatalf("first valid NextNote = (%d, %v)", idx, ok)
+	}
+	if _, ok := s.NextNote(t0.Add(200*time.Millisecond), true, 1.0, false, -1, 140); ok {
+		t.Fatal("NextNote fired before interval elapsed")
+	}
+	if _, ok := s.NextNote(t0.Add(600*time.Millisecond), true, 1.0, false, -1, 140); !ok {
+		t.Fatal("NextNote did not fire after bustling interval elapsed")
+	}
+
+	s.SetEnabled(false)
+	if _, ok := s.NextNote(t0.Add(2*time.Second), true, 1.0, false, -1, 140); ok {
+		t.Fatal("disabled ambient scheduler should not play")
+	}
+}

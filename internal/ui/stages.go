@@ -236,7 +236,10 @@ func (a *App) drawStages(dst *ebiten.Image) {
 		a.viewWorld(s, func(w *engine.World, m engine.Module, h *engine.History) {
 			if !board.Empty() {
 				stageDst := dst.SubImage(board).(*ebiten.Image)
-				a.board.Draw(stageDst, a.th, renderCam, w.Bounds, w.DayProgress())
+				a.board.Draw(stageDst, a.th, renderCam, w.Bounds, w.DayProgress(), info.ID, render.BoardStyle{
+					Diorama:  a.toy.Diorama,
+					ShowGrid: a.toy.ShowGrid,
+				})
 				s.zapFX.DrawScorches(stageDst, a.th, renderCam)
 				overlays := m.Overlays(w)
 				render.DrawOverlays(stageDst, a.th, a.tk.txt, renderCam, overlays)
@@ -673,8 +676,8 @@ func (a *App) drawStartCTA(dst *ebiten.Image, stage, toolbar image.Rectangle) im
 }
 
 func (a *App) drawToySettingsPopover(dst *ebiten.Image, stage, toolbar image.Rectangle) image.Rectangle {
-	const w = 250
-	const h = 166
+	const w = 260
+	const h = 198
 	x := toolbar.Min.X + (toolbar.Dx()-w)/2
 	if x < stage.Min.X+8 {
 		x = stage.Min.X + 8
@@ -723,6 +726,20 @@ func (a *App) drawToySettingsPopover(dst *ebiten.Image, stage, toolbar image.Rec
 			row.set(nv)
 		}
 		ry += 26
+	}
+
+	cy := ry + 4
+	diorRect := image.Rect(r.Min.X+10, cy, r.Min.X+94, cy+22)
+	if v, ch := a.tk.checkbox(dst, "toy-diorama", diorRect, "Diorama", a.toy.Diorama); ch {
+		a.toy.Diorama = v
+	}
+	gridRect := image.Rect(r.Min.X+98, cy, r.Min.X+168, cy+22)
+	if v, ch := a.tk.checkbox(dst, "toy-grid", gridRect, "Grid", a.toy.ShowGrid); ch {
+		a.toy.ShowGrid = v
+	}
+	ambRect := image.Rect(r.Min.X+172, cy, r.Max.X-8, cy+22)
+	if v, ch := a.tk.checkbox(dst, "toy-ambient", ambRect, "Ambient", a.toy.AmbientAudio); ch {
+		a.toy.AmbientAudio = v
 	}
 	return r
 }

@@ -668,3 +668,32 @@ func TestBlobExpressionsAndIdleBlink(t *testing.T) {
 		t.Fatalf("blink count in 210-frame cycle = %d, want 5", blinks)
 	}
 }
+
+func TestDioramaPaletteBiomeAndContrast(t *testing.T) {
+	luma := func(c [3]uint8) float64 {
+		return 0.2126*float64(c[0]) + 0.7152*float64(c[1]) + 0.0722*float64(c[2])
+	}
+	dark := DarkTheme()
+	baseDark := DayAtmosphere(dark, 0.5)
+	natTop, natSide, tuft, pebble := DioramaPalette(dark, engine.ModuleNatural, baseDark)
+	mktTop, _, _, _ := DioramaPalette(dark, engine.ModuleMarket, baseDark)
+	epiTop, _, _, _ := DioramaPalette(dark, engine.ModuleEpidemic, baseDark)
+
+	if natTop == mktTop || natTop == epiTop || natSide == baseDark.BoardSide {
+		t.Fatalf("diorama biome palettes did not differentiate: nat=%v mkt=%v epi=%v", natTop, mktTop, epiTop)
+	}
+	if tuft.A == 0 || pebble.A == 0 {
+		t.Fatalf("diorama tuft/pebble alpha invalid: tuft=%v pebble=%v", tuft, pebble)
+	}
+
+	panelL := luma([3]uint8{dark.Panel.R, dark.Panel.G, dark.Panel.B})
+	boardL := luma([3]uint8{natTop.R, natTop.G, natTop.B})
+	charcoal := dark.Role(engine.RoleCharcoal)
+	charL := luma([3]uint8{charcoal.R, charcoal.G, charcoal.B})
+	if boardL-panelL < 35 {
+		t.Fatalf("dark diorama tabletop lacks contrast vs panel: boardL=%.1f panelL=%.1f", boardL, panelL)
+	}
+	if math.Abs(boardL-charL) < 15 {
+		t.Fatalf("dark diorama tabletop lacks contrast vs charcoal predator: boardL=%.1f charL=%.1f", boardL, charL)
+	}
+}

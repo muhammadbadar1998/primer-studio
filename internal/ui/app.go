@@ -103,6 +103,9 @@ type ToyConfig struct {
 	ZapForce       float64
 	HerdForce      float64
 	ShakeIntensity float64
+	Diorama        bool
+	ShowGrid       bool
+	AmbientAudio   bool
 }
 
 func defaultToyConfig() ToyConfig {
@@ -112,6 +115,9 @@ func defaultToyConfig() ToyConfig {
 		ZapForce:       2.2,
 		HerdForce:      1.6,
 		ShakeIntensity: 0.75,
+		Diorama:        true,
+		ShowGrid:       false,
+		AmbientAudio:   true,
 	}
 }
 
@@ -452,6 +458,10 @@ func (a *App) Update() error {
 				}
 				a.sfx.Play(kind, a.speed, a.turbo != nil, s.scrubbed)
 			}
+		}
+		if i == a.active && a.sfx != nil {
+			a.sfx.SetAmbientEnabled(a.toy.AmbientAudio)
+			a.sfx.PlayAmbient(a.playing, a.speed, a.turbo != nil, s.scrubbed, s.eng.Population())
 		}
 	}
 	a.pollActiveAudio()

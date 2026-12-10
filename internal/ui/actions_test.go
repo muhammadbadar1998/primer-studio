@@ -624,6 +624,9 @@ func TestStartsPausedAndToySettingsEditable(t *testing.T) {
 	if app.toy.ToolRadius <= 0 || app.toy.FoodBrushCount < 1 || app.toy.ZapForce <= 0 || app.toy.HerdForce <= 0 {
 		t.Fatalf("invalid default ToyConfig: %+v", app.toy)
 	}
+	if !app.toy.Diorama || app.toy.ShowGrid || !app.toy.AmbientAudio {
+		t.Fatalf("unexpected diorama/grid/ambient defaults: %+v", app.toy)
+	}
 	all := presets.All()
 	if len(all) == 0 {
 		t.Fatal("no presets found")
