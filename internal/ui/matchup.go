@@ -242,6 +242,7 @@ func (m *matchupState) Update(factions []FactionSlice, dt float64) {
 type WinnerBet struct {
 	PickedKey   string
 	PickedLabel string
+	PickedRole  engine.Role
 	Resolved    bool
 	Won         bool
 	ResultText  string
@@ -342,22 +343,28 @@ func (a *App) drawMatchupBar(dst *ebiten.Image, stage, hud, inspector image.Rect
 	render.StrokeRoundRect(dst, float32(rect.Min.X), float32(rect.Min.Y), float32(rect.Dx()), float32(rect.Dy()), 8, 1, render.WithAlpha(a.th.Border, 0xD0))
 
 	// Top row: faction chips with color dot + live count.
-	innerW := float64(rect.Dx() - 20)
+	fontSize := 10.0
+	innerPad := 10
+	if rect.Dx() < 260 {
+		fontSize = 9.5
+		innerPad = 6
+	}
+	innerW := float64(rect.Dx() - innerPad*2)
 	segW := innerW / float64(len(factions))
 	labelY := float64(rect.Min.Y) + 5
 	for i, f := range factions {
 		clr := a.th.Role(f.Role)
 		txtStr := fmt.Sprintf("%s %d", f.Label, f.Count)
-		maxItemW := math.Max(28, segW-14)
-		txtStr = a.tk.txt.Truncate(txtStr, maxItemW, 10, true, false)
-		tw, _ := a.tk.txt.Measure(txtStr, 10, true, false)
-		cx := float64(rect.Min.X+10) + float64(i)*segW + segW*0.5
+		maxItemW := math.Max(26, segW-12)
+		txtStr = a.tk.txt.Truncate(txtStr, maxItemW, fontSize, true, false)
+		tw, _ := a.tk.txt.Measure(txtStr, fontSize, true, false)
+		cx := float64(rect.Min.X+innerPad) + float64(i)*segW + segW*0.5
 		dotX := cx - tw*0.5 - 4
-		if dotX < float64(rect.Min.X)+12 {
-			dotX = float64(rect.Min.X) + 12
+		if dotX < float64(rect.Min.X+innerPad+3) {
+			dotX = float64(rect.Min.X + innerPad + 3)
 		}
 		render.FillRoundRect(dst, float32(dotX)-3, float32(labelY)+3, 6, 6, 3, clr)
-		a.tk.txt.Draw(dst, txtStr, dotX+6, labelY, 10, a.th.Text, true, true)
+		a.tk.txt.Draw(dst, txtStr, dotX+6, labelY, fontSize, a.th.Text, true, true)
 	}
 
 	// Bottom row: smooth proportional tug-of-war bar.
@@ -408,15 +415,17 @@ func (a *App) drawPickWinnerChips(dst *ebiten.Image, stage, anchor image.Rectang
 		if s.bet.Resolved {
 			return image.Rectangle{}
 		}
+		clr := a.th.Role(s.bet.PickedRole)
 		txt := "Pick: " + s.bet.PickedLabel
 		tw, _ := a.tk.txt.Measure(txt, 10, true, false)
-		w := min(stage.Dx()-24, int(math.Ceil(tw))+22)
+		w := min(stage.Dx()-24, int(math.Ceil(tw))+28)
 		x := anchor.Min.X + (anchor.Dx()-w)/2
 		y := anchor.Max.Y + 6
 		r := image.Rect(x, y, x+w, y+22)
-		render.FillRoundRect(dst, float32(r.Min.X), float32(r.Min.Y), float32(r.Dx()), float32(r.Dy()), 9, render.WithAlpha(a.th.PanelAlt, 0xE8))
-		render.StrokeRoundRect(dst, float32(r.Min.X), float32(r.Min.Y), float32(r.Dx()), float32(r.Dy()), 9, 1, render.WithAlpha(a.th.Accent, 0xC0))
-		a.tk.txt.DrawCentered(dst, txt, float64(r.Min.X)+float64(r.Dx())/2, float64(r.Min.Y)+4, 10, a.th.Accent, true, false)
+		render.FillRoundRect(dst, float32(r.Min.X), float32(r.Min.Y), float32(r.Dx()), float32(r.Dy()), 9, render.WithAlpha(a.th.PanelAlt, 0xEC))
+		render.StrokeRoundRect(dst, float32(r.Min.X), float32(r.Min.Y), float32(r.Dx()), float32(r.Dy()), 9, 1.3, render.WithAlpha(clr, 0xD8))
+		render.FillRoundRect(dst, float32(r.Min.X)+8, float32(r.Min.Y)+8, 6, 6, 3, clr)
+		a.tk.txt.Draw(dst, txt, float64(r.Min.X)+18, float64(r.Min.Y)+4, 10, a.th.Text, true, false)
 		return r
 	}
 	if day != 0 {
@@ -450,7 +459,7 @@ func (a *App) drawPickWinnerChips(dst *ebiten.Image, stage, anchor image.Rectang
 		br := image.Rect(bx, r.Min.Y+3, bx+btnW, r.Min.Y+23)
 		label := a.tk.txt.Truncate(f.Label, float64(btnW-8), 10, true, false)
 		if a.tk.button(dst, fmt.Sprintf("bet-%d-%d", index, fi), br, label, buttonGhost) {
-			s.bet = WinnerBet{PickedKey: f.Key, PickedLabel: f.Label}
+			s.bet = WinnerBet{PickedKey: f.Key, PickedLabel: f.Label, PickedRole: f.Role}
 			if a.sfx != nil {
 				a.sfx.Play(audio.SoundTrade, a.speed, a.turbo != nil, s.scrubbed)
 			}

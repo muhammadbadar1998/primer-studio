@@ -9,7 +9,38 @@ import (
 	"github.com/muhammadbadar1998/primer-studio/internal/render"
 )
 
+func inspectorCardRect(lay layout, active, fieldCount, logCount int, alive bool) image.Rectangle {
+	if lay.Inspector.Dx() <= 0 || lay.Inspector.Dy() <= 0 {
+		return image.Rectangle{}
+	}
+	pane := lay.Stage
+	if active >= 0 && active < lay.StageCount && lay.Stages[active].Dx() >= 260 {
+		pane = lay.Stages[active]
+	}
+	w := min(lay.Inspector.Dx(), pane.Dx()-24)
+	if w <= 0 {
+		return image.Rectangle{}
+	}
+	h := 92
+	if alive {
+		h = 66 + fieldCount*18 + 8
+		if logCount > 0 {
+			shown := min(logCount, 6)
+			h += 24 + shown*14
+		}
+	}
+	if h < 92 {
+		h = 92
+	}
+	if h > lay.Inspector.Dy() {
+		h = lay.Inspector.Dy()
+	}
+	top := lay.Inspector.Min.Y
+	return image.Rect(pane.Max.X-w-12, top, pane.Max.X-12, top+h)
+}
+
 func (a *App) drawInspector(dst *ebiten.Image) {
+	a.inspectorRect = image.Rectangle{}
 	if !a.inspectorOpen {
 		return
 	}
@@ -17,8 +48,7 @@ func (a *App) drawInspector(dst *ebiten.Image) {
 	if s == nil || s.selectedID == 0 {
 		return
 	}
-	rect := a.lastLayout.Inspector
-	if rect.Dx() <= 0 {
+	if a.lastLayout.Inspector.Dx() <= 0 {
 		return
 	}
 
@@ -36,6 +66,11 @@ func (a *App) drawInspector(dst *ebiten.Image) {
 	if !alive {
 		info = engine.AgentInfo{Title: fmt.Sprintf("Agent #%d", s.selectedID)}
 	}
+	rect := inspectorCardRect(a.lastLayout, a.active, len(info.Fields), len(info.Log), alive)
+	if rect.Dx() <= 0 {
+		return
+	}
+	a.inspectorRect = rect
 
 	render.FillRoundRect(dst, float32(rect.Min.X), float32(rect.Min.Y), float32(rect.Dx()), float32(rect.Dy()), 9, render.WithAlpha(a.th.Panel, 0xF8))
 	render.StrokeRoundRect(dst, float32(rect.Min.X), float32(rect.Min.Y), float32(rect.Dx()), float32(rect.Dy()), 9, 1, a.th.Border)

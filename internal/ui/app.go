@@ -171,10 +171,11 @@ type App struct {
 	sysLastSample   time.Time
 	fpsShown        float64
 
-	in         Input
-	pending    Input
-	frame      int
-	lastLayout layout
+	in            Input
+	pending       Input
+	frame         int
+	lastLayout    layout
+	inspectorRect image.Rectangle
 
 	dragActive bool
 	dragSide   int
@@ -634,6 +635,7 @@ func (a *App) Draw(screen *ebiten.Image) {
 	started := time.Now()
 	defer func() { a.drawMs = ema(a.drawMs, elapsedMs(started)) }()
 	if a.cinema {
+		a.inspectorRect = image.Rectangle{}
 		a.lastLayout = computeLayoutCinema(screen.Bounds().Dx(), screen.Bounds().Dy(), a.split)
 	} else {
 		a.lastLayout = computeLayout(screen.Bounds().Dx(), screen.Bounds().Dy(), a.sidebarCollapsed, a.analyticsOpen, a.analyticsExpanded, a.inspectorOpen, a.split)

@@ -240,3 +240,57 @@ func TestCinemaModeViewportAreaAndToggle(t *testing.T) {
 			app.cinema, app.sidebarCollapsed, app.analyticsOpen, app.inspectorOpen, app.debugHUD)
 	}
 }
+
+func TestInspectorCardRectActivePaneAndAutoHeight(t *testing.T) {
+	lay := computeLayout(1440, 900, false, false, false, true, true)
+	r0 := inspectorCardRect(lay, 0, 4, 2, true)
+	if r0.Empty() || !r0.In(lay.Stages[0]) {
+		t.Fatalf("active=0 inspector rect %v escaped Stages[0] %v", r0, lay.Stages[0])
+	}
+	if r0.Overlaps(lay.Stages[1]) {
+		t.Fatalf("active=0 inspector rect %v overlapped Stages[1] %v", r0, lay.Stages[1])
+	}
+	if r0.Dy() >= lay.Inspector.Dy() {
+		t.Fatalf("auto-sized inspector height %d should shrink below full %d", r0.Dy(), lay.Inspector.Dy())
+	}
+
+	rDead := inspectorCardRect(lay, 1, 0, 0, false)
+	if rDead.Empty() || !rDead.In(lay.Stages[1]) || rDead.Dy() != 92 {
+		t.Fatalf("dead-agent inspector rect = %v, want inside Stages[1] height 92", rDead)
+	}
+}
+
+func TestToastBaseYClearsTimeline(t *testing.T) {
+	lay := computeLayout(1440, 900, false, false, false, false, false)
+	y := toastBaseY(lay)
+	if y+32 >= float64(lay.Timeline.Min.Y) {
+		t.Fatalf("toast bottom %.1f overlaps timeline top %d", y+32, lay.Timeline.Min.Y)
+	}
+
+	cine := computeLayoutCinema(1440, 900, false)
+	if got := toastBaseY(cine); got != cine.H-44 {
+		t.Fatalf("cinema toastBaseY = %v, want %v", got, cine.H-44)
+	}
+}
+
+func TestTooltipSuppressedDuringMenuOrClick(t *testing.T) {
+	tk := newToolkit(nil)
+	tk.hoverTooltip = "Switch themes"
+	if !tk.shouldDrawTooltip() {
+		t.Fatal("expected tooltip visible when idle with no menu/click")
+	}
+	tk.menuID = "module"
+	if tk.shouldDrawTooltip() {
+		t.Fatal("expected tooltip suppressed while dropdown menu is open")
+	}
+	tk.menuID = ""
+	tk.in.JustDown = true
+	if tk.shouldDrawTooltip() {
+		t.Fatal("expected tooltip suppressed on JustDown")
+	}
+	tk.in.JustDown = false
+	tk.in.Down = true
+	if tk.shouldDrawTooltip() {
+		t.Fatal("expected tooltip suppressed while mouse is Down")
+	}
+}

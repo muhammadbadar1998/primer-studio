@@ -100,8 +100,12 @@ func (t *toolkit) noteTooltip(text string) {
 	}
 }
 
+func (t *toolkit) shouldDrawTooltip() bool {
+	return t.hoverTooltip != "" && t.menuID == "" && !t.in.JustDown && !t.in.Down
+}
+
 func (t *toolkit) drawTooltip(dst *ebiten.Image) {
-	if t.hoverTooltip == "" {
+	if !t.shouldDrawTooltip() {
 		return
 	}
 	const size = 12.0
