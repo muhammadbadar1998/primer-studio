@@ -213,3 +213,49 @@ func TestScenarioChallengeRoundTrip(t *testing.T) {
 		t.Fatal("expected Validate error for Challenge.TargetDay == 0")
 	}
 }
+
+func TestShareTokenRoundTripAndDiff(t *testing.T) {
+	defaults := engine.Params{"starting_population": 48, "tax_rate": 0.12, "property_regime": "commons"}
+	cur := engine.Params{"starting_population": 48, "tax_rate": 0.25, "property_regime": "private"}
+
+	tok, err := EncodeShareToken(engine.ModuleSociety, 802, cur, defaults)
+	if err != nil {
+		t.Fatalf("EncodeShareToken: %v", err)
+	}
+	if tok == "" {
+		t.Fatal("empty token")
+	}
+
+	got, err := DecodeShareToken("#s=" + tok)
+	if err != nil {
+		t.Fatalf("DecodeShareToken: %v", err)
+	}
+	if got.Module != engine.ModuleSociety || got.Seed != 802 {
+		t.Fatalf("decoded identity = (%q, %d), want (society, 802)", got.Module, got.Seed)
+	}
+	if _, hasDefault := got.Params["starting_population"]; hasDefault {
+		t.Fatal("expected unchanged default starting_population to be omitted from diff payload")
+	}
+	if got.Params["property_regime"] != "private" || got.Params["tax_rate"] != 0.25 {
+		t.Fatalf("decoded params = %+v", got.Params)
+	}
+	if _, err := DecodeShareToken("not-valid!!!"); err == nil {
+		t.Fatal("expected error for invalid token")
+	}
+}
+
+func TestMedalMarshalUnmarshal(t *testing.T) {
+	in := map[string]MedalTier{
+		"save-doves":      MedalGold,
+		"survive-drought": MedalSilver,
+		"coop-majority":   MedalBronze,
+	}
+	raw, err := MarshalMedals(in)
+	if err != nil {
+		t.Fatalf("MarshalMedals: %v", err)
+	}
+	out := UnmarshalMedals(raw)
+	if len(out) != 3 || out["save-doves"] != MedalGold || out["survive-drought"] != MedalSilver || out["coop-majority"] != MedalBronze {
+		t.Fatalf("medal roundtrip = %+v, want %+v", out, in)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/muhammadbadar1998/primer-studio/internal/engine"
 	"github.com/muhammadbadar1998/primer-studio/internal/render"
+	"github.com/muhammadbadar1998/primer-studio/internal/storage"
 )
 
 func (a *App) drawModals(dst *ebiten.Image) {
@@ -63,6 +64,9 @@ func (a *App) drawModals(dst *ebiten.Image) {
 		}
 		if sum.BetNote != "" {
 			a.tk.txt.Draw(dst, a.tk.txt.Truncate(sum.BetNote, cardW-40, 11, true, false), x+20, y+88, 11, a.th.Accent, true, false)
+		} else if sum.Medal != storage.MedalNone {
+			medalClr := medalColor(a.th, sum.Medal)
+			a.tk.txt.Draw(dst, fmt.Sprintf("%s Medal Earned!", sum.Medal.String()), x+20, y+88, 11, medalClr, true, false)
 		}
 
 		mvpRect := image.Rect(int(x)+20, int(y)+114, int(x+cardW)-20, int(y+cardH)-54)

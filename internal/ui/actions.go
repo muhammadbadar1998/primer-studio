@@ -530,8 +530,122 @@ func (a *App) refreshConfigs() {
 		a.configs = nil
 		return
 	}
+	filtered := list[:0]
+	for _, e := range list {
+		if strings.HasPrefix(e.Name, "_") {
+			continue
+		}
+		filtered = append(filtered, e)
+	}
 	a.configErr = ""
-	a.configs = list
+	a.configs = filtered
+}
+
+func (a *App) loadMedals() {
+	if a.provider == nil {
+		return
+	}
+	raw, err := a.provider.LoadConfig("_medals")
+	if err != nil {
+		return
+	}
+	a.medals = storage.UnmarshalMedals(raw)
+}
+
+func (a *App) recordMedal(challengeID string, tier storage.MedalTier) bool {
+	if challengeID == "" || tier <= storage.MedalNone {
+		return false
+	}
+	if a.medals == nil {
+		a.medals = make(map[string]storage.MedalTier)
+	}
+	if a.medals[challengeID] >= tier {
+		return false
+	}
+	a.medals[challengeID] = tier
+	if a.provider != nil {
+		if raw, err := storage.MarshalMedals(a.medals); err == nil {
+			_ = a.provider.SaveConfig("_medals", raw)
+		}
+	}
+	return true
+}
+
+func (a *App) earnedMedalCount() int {
+	n := 0
+	for _, ch := range BuiltinChallenges() {
+		if a.medals[ch.ID] > storage.MedalNone {
+			n++
+		}
+	}
+	return n
+}
+
+func (a *App) shareActiveScenario() {
+	s := a.activeSide()
+	if s == nil || s.eng == nil {
+		return
+	}
+	var modID engine.ModuleID
+	var seed int64
+	var params, defaults engine.Params
+	s.eng.View(func(_ *engine.World, m engine.Module) {
+		cfg := s.eng.Config()
+		modID = cfg.ModuleID
+		seed = cfg.Seed
+		params = m.Params()
+		defaults = m.DefaultParams()
+	})
+	tok, err := storage.EncodeShareToken(modID, seed, params, defaults)
+	if err != nil {
+		a.toast("Could not build share link: "+err.Error(), true)
+		return
+	}
+	out := publishShareToken(tok)
+	if strings.HasPrefix(out, "#s=") {
+		a.toast("Share token: "+out, false)
+	} else {
+		a.toast("Share link copied to URL & clipboard!", false)
+	}
+}
+
+func (a *App) applyShareToken(token string) bool {
+	p, err := storage.DecodeShareToken(token)
+	if err != nil {
+		return false
+	}
+	mod, ok := modules.NewModule(p.Module)
+	if !ok {
+		return false
+	}
+	if len(p.Params) > 0 {
+		if err := mod.SetParams(p.Params); err != nil {
+			return false
+		}
+	}
+	eng, err := engine.NewEngine(engine.Config{
+		Seed:        p.Seed,
+		TicksPerDay: 300,
+		ModuleID:    p.Module,
+		Name:        mod.Info().Name,
+	}, mod)
+	if err != nil {
+		return false
+	}
+	a.cancelTurbo()
+	a.sides[0] = a.makeSide(eng, "A")
+	a.sides[1] = nil
+	a.split = false
+	a.active = 0
+	a.playing = false
+	a.welcomeDismissed = false
+	a.speed = 1
+	a.analyticsTab = tabPopulation
+	a.inspectorOpen = false
+	a.seedText = strconv.FormatInt(p.Seed, 10)
+	a.paramRev++
+	a.toast("Loaded shared "+mod.Info().Name+" scenario", false)
+	return true
 }
 
 func (a *App) applyScenario(sc storage.Scenario) error {

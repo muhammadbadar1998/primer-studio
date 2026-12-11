@@ -90,6 +90,14 @@ func (a *App) drawTopBar(dst *ebiten.Image) {
 		a.tk.noteTooltip("Show or hide Lab controls (parameters, presets, A/B compare, Seed & Turbo).")
 	}
 
+	shareRect := pack.next(46)
+	if a.tk.button(dst, "share", shareRect, "Share", buttonNormal) {
+		a.shareActiveScenario()
+	}
+	if a.tk.hover(shareRect) {
+		a.tk.noteTooltip("Generate a shareable scenario URL link for this module, seed & rules.")
+	}
+
 	if a.labOpen || a.cinema {
 		cineStyle := buttonNormal
 		if a.cinema {

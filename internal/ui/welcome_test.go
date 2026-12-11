@@ -9,6 +9,7 @@ import (
 	"github.com/muhammadbadar1998/primer-studio/internal/engine"
 	"github.com/muhammadbadar1998/primer-studio/internal/modules"
 	"github.com/muhammadbadar1998/primer-studio/internal/render"
+	"github.com/muhammadbadar1998/primer-studio/internal/storage"
 )
 
 func TestNewAppStartsInCleanPlayMode(t *testing.T) {
@@ -159,5 +160,45 @@ func TestRewindDaysBranchesCleanly(t *testing.T) {
 	}
 	if !app.activeSide().challenge.Active {
 		t.Fatal("rewindDays should preserve active challenge rules")
+	}
+}
+
+func TestComputeChallengeMedalTiers(t *testing.T) {
+	lost := ChallengeState{Active: true, Resolved: true, Won: false, Rule: storage.ChallengeRule{FoodBudget: 10}, FoodLeft: 10}
+	if got := ComputeChallengeMedal(lost); got != storage.MedalNone {
+		t.Fatalf("lost challenge medal = %v, want MedalNone", got)
+	}
+
+	gold := ChallengeState{Active: true, Resolved: true, Won: true, Rule: storage.ChallengeRule{FoodBudget: 10, ZapBudget: 4}, FoodLeft: 6, ZapLeft: 2}
+	if got := ComputeChallengeMedal(gold); got != storage.MedalGold {
+		t.Fatalf("8/14 remaining medal = %v, want MedalGold", got)
+	}
+
+	silver := ChallengeState{Active: true, Resolved: true, Won: true, Rule: storage.ChallengeRule{FoodBudget: 10}, FoodLeft: 2}
+	if got := ComputeChallengeMedal(silver); got != storage.MedalSilver {
+		t.Fatalf("2/10 remaining medal = %v, want MedalSilver", got)
+	}
+
+	bronze := ChallengeState{Active: true, Resolved: true, Won: true, Rule: storage.ChallengeRule{FoodBudget: 10}, FoodLeft: 0}
+	if got := ComputeChallengeMedal(bronze); got != storage.MedalBronze {
+		t.Fatalf("0/10 remaining medal = %v, want MedalBronze", got)
+	}
+}
+
+func TestApplyShareTokenLoadsScenario(t *testing.T) {
+	app := NewApp()
+	tok, err := storage.EncodeShareToken(engine.ModuleSociety, 991, engine.Params{"property_regime": "private", "tax_rate": 0.28}, modules.NewSociety().DefaultParams())
+	if err != nil {
+		t.Fatalf("EncodeShareToken: %v", err)
+	}
+	if !app.applyShareToken("#s=" + tok) {
+		t.Fatal("applyShareToken returned false")
+	}
+	s := app.activeSide()
+	if s.eng.Config().ModuleID != engine.ModuleSociety || s.eng.Config().Seed != 991 {
+		t.Fatalf("loaded scenario = (%s, %d), want (society, 991)", s.eng.Config().ModuleID, s.eng.Config().Seed)
+	}
+	if got := engine.Enum(s.eng.Params(), "property_regime", ""); got != "private" {
+		t.Fatalf("loaded property_regime = %q, want private", got)
 	}
 }

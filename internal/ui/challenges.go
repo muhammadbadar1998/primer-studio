@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"image"
+	"image/color"
 	"math"
 	"strconv"
 
@@ -11,6 +12,19 @@ import (
 	"github.com/muhammadbadar1998/primer-studio/internal/render"
 	"github.com/muhammadbadar1998/primer-studio/internal/storage"
 )
+
+func medalColor(th *render.Theme, tier storage.MedalTier) color.RGBA {
+	switch tier {
+	case storage.MedalGold:
+		return th.Role(engine.RoleYellow)
+	case storage.MedalSilver:
+		return th.Role(engine.RoleSky)
+	case storage.MedalBronze:
+		return th.Role(engine.RoleSecondary)
+	default:
+		return th.Muted
+	}
+}
 
 // BuiltinChallenge defines a curated playable scenario with an editable goal
 // and God-Tool budgets.
@@ -352,7 +366,7 @@ func ComputeMVP(w *engine.World) MVPStats {
 	}
 }
 
-// RunSummary captures the end-of-run outcome and MVP highlight for modalSummary.
+// RunSummary captures the end-of-run outcome, medal tier, and MVP highlight for modalSummary.
 type RunSummary struct {
 	Title      string
 	Subtitle   string
@@ -360,7 +374,42 @@ type RunSummary struct {
 	Won        bool
 	Day        int
 	Population int
+	Medal      storage.MedalTier
 	MVP        MVPStats
+}
+
+// ComputeChallengeMedal awards Bronze/Silver/Gold based on budget conservation on a won challenge.
+func ComputeChallengeMedal(cs ChallengeState) storage.MedalTier {
+	if !cs.Resolved || !cs.Won {
+		return storage.MedalNone
+	}
+	total := 0
+	left := 0
+	if cs.Rule.FoodBudget > 0 {
+		total += cs.Rule.FoodBudget
+		if cs.FoodLeft > 0 {
+			left += cs.FoodLeft
+		}
+	}
+	if cs.Rule.SpawnBudget > 0 {
+		total += cs.Rule.SpawnBudget
+		if cs.SpawnLeft > 0 {
+			left += cs.SpawnLeft
+		}
+	}
+	if cs.Rule.ZapBudget > 0 {
+		total += cs.Rule.ZapBudget
+		if cs.ZapLeft > 0 {
+			left += cs.ZapLeft
+		}
+	}
+	if total == 0 || left*2 >= total {
+		return storage.MedalGold
+	}
+	if left > 0 {
+		return storage.MedalSilver
+	}
+	return storage.MedalBronze
 }
 
 func budgetStr(v int) string {
