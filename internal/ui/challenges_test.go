@@ -10,8 +10,8 @@ import (
 
 func TestBuiltinChallengesAndBudgetSpending(t *testing.T) {
 	all := BuiltinChallenges()
-	if len(all) != 4 {
-		t.Fatalf("len(BuiltinChallenges) = %d, want 4", len(all))
+	if len(all) != 5 {
+		t.Fatalf("len(BuiltinChallenges) = %d, want 5", len(all))
 	}
 	app := NewApp()
 	for _, c := range all {

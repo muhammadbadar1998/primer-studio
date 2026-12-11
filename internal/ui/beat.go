@@ -34,6 +34,8 @@ func FormatDayRibbon(modID engine.ModuleID, s engine.DaySummary) string {
 		return fmt.Sprintf("Day %d: %d alive · +%d born · -%d died", s.Day, s.Survived, s.Born, s.Died)
 	case engine.ModuleMarket:
 		return fmt.Sprintf("Day %d: %d active · -%d exited", s.Day, s.Survived, s.Died)
+	case engine.ModuleSociety:
+		return fmt.Sprintf("Day %d: %d citizens · +%d born · -%d starved", s.Day, s.Survived, s.Born, s.Died)
 	default:
 		return fmt.Sprintf("Day %d: %d survived · +%d split · -%d starved", s.Day, s.Survived, s.Born, s.Died)
 	}

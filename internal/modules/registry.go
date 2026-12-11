@@ -15,6 +15,7 @@ var registry = []registration{
 	{engine.ModuleInfo{ID: engine.ModuleRPS, Name: "Cyclic Dominance", Short: "RPS", Description: "Rock-paper-scissors spirals and oscillations."}, func() engine.Module { return NewRPS() }},
 	{engine.ModuleInfo{ID: engine.ModuleMarket, Name: "Supply & Demand", Short: "Market", Description: "Buyers and sellers meet in a plaza; policies distort trade."}, func() engine.Module { return NewMarket() }},
 	{engine.ModuleInfo{ID: engine.ModuleEpidemic, Name: "Epidemic", Short: "Epidemic", Description: "SEIR dynamics, interventions, and multi-community spread."}, func() engine.Module { return NewEpidemic() }},
+	{engine.ModuleInfo{ID: engine.ModuleSociety, Name: "Society & Commons", Short: "Society", Description: "Finite regenerating commons, buildable shelters & granaries, taxes, droughts, and emergent roles."}, func() engine.Module { return NewSociety() }},
 	{engine.ModuleInfo{ID: engine.ModuleSandbox, Name: "Custom Sandbox", Short: "Sandbox", Description: "Trait evolution plus one social layer, predation, and an optional SIR overlay."}, func() engine.Module { return NewSandbox() }},
 }
 

@@ -107,6 +107,8 @@ func ModuleRuleBanner(modID engine.ModuleID) string {
 		return "Buyers & sellers negotiate stall prices; trades clear only when bid >= ask."
 	case engine.ModuleEpidemic:
 		return "Infected blobs spread disease inside communities; travel bridges & distancing shape waves."
+	case engine.ModuleSociety:
+		return "Foragers, Builders, Traders & Raiders share finite regenerating groves, granaries, and shelters."
 	case engine.ModuleSandbox:
 		return "Compose custom traits, payoffs, and predators to test your own evolutionary rules."
 	default:
@@ -137,6 +139,10 @@ func PresetRuleBanner(presetID string) string {
 		return "Free market then day-25 price ceiling: watch surplus shrink when trades are capped."
 	case "epidemic-endemic-waves":
 		return "Two communities with waning immunity: travel bridges re-seed endemic infection waves."
+	case "society-commons":
+		return "Open commons vs private plots: compare tragedy of the commons with stewarded granary buffers."
+	case "society-drought-granaries":
+		return "Drought & Granaries: Builders stock silos before Day-12 severe drought cuts grove regrowth."
 	default:
 		return ""
 	}

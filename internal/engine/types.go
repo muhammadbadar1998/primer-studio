@@ -20,6 +20,7 @@ const (
 	ModuleRPS      ModuleID = "rps"
 	ModuleMarket   ModuleID = "market"
 	ModuleEpidemic ModuleID = "epidemic"
+	ModuleSociety  ModuleID = "society"
 	ModuleSandbox  ModuleID = "sandbox"
 )
 
@@ -597,6 +598,7 @@ const (
 	ChartEpidemic
 	ChartAltruism
 	ChartHawkDove
+	ChartSociety
 )
 
 type ChartSpec struct {
@@ -680,6 +682,8 @@ const (
 	OverlayBridge
 	OverlayQuarantine
 	OverlayRoundDots
+	OverlayShelter
+	OverlayGranary
 )
 
 type Overlay struct {

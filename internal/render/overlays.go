@@ -68,6 +68,50 @@ func DrawOverlays(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, overlays 
 			vector.StrokeLine(dst, float32(sx0), float32(sy0), float32(sx1), float32(sy1), 2, WithAlpha(clr, 0xC0), true)
 		case engine.OverlayQuarantine:
 			drawWorldRect(dst, th, cam, o, WithAlpha(clr, 0x18), WithAlpha(clr, 0xC0), 2)
+		case engine.OverlayShelter:
+			sx, sy := cam.WorldToScreen(o.X, o.Y)
+			cx, cy := float32(sx), float32(sy)
+			scale := float32(clamp(cam.Zoom, 0.55, 1.8))
+			FillEllipse(dst, cx+1*scale, cy+3*scale, 13*scale, 6*scale, WithAlpha(th.Shadow, 0x62))
+			wall := color.RGBA{0xC6, 0x9C, 0x6D, 0xFF}
+			roof := clr
+			if th.Dark {
+				wall = color.RGBA{0x8A, 0x6D, 0x4E, 0xFF}
+			}
+			FillRoundRect(dst, cx-9*scale, cy-8*scale, 18*scale, 10*scale, 2*scale, wall)
+			StrokeRoundRect(dst, cx-9*scale, cy-8*scale, 18*scale, 10*scale, 2*scale, 1, shade(wall, 0.7))
+			var rp vector.Path
+			rp.MoveTo(cx-12*scale, cy-7*scale)
+			rp.LineTo(cx, cy-18*scale)
+			rp.LineTo(cx+12*scale, cy-7*scale)
+			rp.Close()
+			vector.FillPath(dst, &rp, nil, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(roof)})
+			vector.StrokePath(dst, &rp, &vector.StrokeOptions{Width: 1.2, LineJoin: vector.LineJoinRound}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(shade(roof, 0.7))})
+			vector.FillRect(dst, cx-2.5*scale, cy-4*scale, 5*scale, 6*scale, shade(wall, 0.52), true)
+		case engine.OverlayGranary:
+			sx, sy := cam.WorldToScreen(o.X, o.Y)
+			cx, cy := float32(sx), float32(sy)
+			scale := float32(clamp(cam.Zoom, 0.55, 1.8))
+			FillEllipse(dst, cx+1*scale, cy+3*scale, 12*scale, 5.5*scale, WithAlpha(th.Shadow, 0x62))
+			silo := color.RGBA{0xD6, 0xB8, 0x88, 0xFF}
+			if th.Dark {
+				silo = color.RGBA{0x96, 0x7E, 0x5A, 0xFF}
+			}
+			FillRoundRect(dst, cx-8*scale, cy-12*scale, 16*scale, 14*scale, 4*scale, silo)
+			if o.X2 > 0 {
+				fillRatio := float32(clamp(o.Radius/o.X2, 0, 1))
+				barH := 10 * scale * fillRatio
+				if barH > 0.5 {
+					FillRoundRect(dst, cx-6*scale, cy-barH, 12*scale, barH, 2*scale, WithAlpha(clr, 0xE8))
+				}
+			}
+			StrokeRoundRect(dst, cx-8*scale, cy-12*scale, 16*scale, 14*scale, 4*scale, 1.2, shade(silo, 0.65))
+			var capPath vector.Path
+			capPath.MoveTo(cx-10.5*scale, cy-11*scale)
+			capPath.LineTo(cx, cy-21*scale)
+			capPath.LineTo(cx+10.5*scale, cy-11*scale)
+			capPath.Close()
+			vector.FillPath(dst, &capPath, nil, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(shade(clr, 0.88))})
 		}
 	}
 }
@@ -115,6 +159,9 @@ func DrawOverlayLabels(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, over
 		case engine.OverlayLabel:
 			sx, sy := cam.WorldToScreen(o.X, o.Y)
 			drawOverlayPill(dst, th, txt, o.Label, sx, sy, clr, true)
+		case engine.OverlayShelter, engine.OverlayGranary:
+			sx, sy := cam.WorldToScreen(o.X, o.Y)
+			drawOverlayPill(dst, th, txt, o.Label, sx, sy-34*clamp(cam.Zoom, 0.6, 1.5), clr, true)
 		}
 	}
 }

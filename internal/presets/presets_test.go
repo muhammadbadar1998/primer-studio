@@ -8,8 +8,8 @@ import (
 
 func TestAllPresetsPresentAndValid(t *testing.T) {
 	all := All()
-	if len(all) != 10 {
-		t.Fatalf("have %d presets, want 10", len(all))
+	if len(all) != 12 {
+		t.Fatalf("have %d presets, want 12", len(all))
 	}
 	seen := make(map[string]bool)
 	for _, p := range all {
@@ -25,6 +25,7 @@ func TestAllPresetsPresentAndValid(t *testing.T) {
 		"natural-speed-size", "natural-sense-scarce", "hawk-dove-balanced",
 		"hawk-dove-takeover", "green-beard-collapse", "kin-hamilton",
 		"tit-for-tat", "rps-spatial-vs-mixed", "market-ceiling-shock", "epidemic-endemic-waves",
+		"society-commons", "society-drought-granaries",
 	} {
 		if _, ok := Find(id); !ok {
 			t.Fatalf("missing preset %s", id)

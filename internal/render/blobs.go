@@ -356,6 +356,10 @@ func blobExpression(modID engine.ModuleID, w *engine.World, a *engine.Agent, eat
 		if a.Size >= 1.45 {
 			return ExprAngry
 		}
+	case engine.ModuleSociety:
+		if a.Kind == 3 {
+			return ExprAngry
+		}
 	}
 	return ExprNeutral
 }

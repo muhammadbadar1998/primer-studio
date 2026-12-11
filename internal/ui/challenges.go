@@ -96,6 +96,23 @@ func BuiltinChallenges() []BuiltinChallenge {
 				ZapBudget:   4,
 			},
 		},
+		{
+			ID:          "survive-drought",
+			Name:        "Survive the Drought",
+			Description: "Keep 28+ citizens alive through Day 25 as severe drought hits on Day 12.",
+			PresetID:    "society-drought-granaries",
+			Module:      engine.ModuleSociety,
+			Rule: storage.ChallengeRule{
+				ID:          "survive-drought",
+				Name:        "Survive the Drought",
+				GoalKind:    "survive_pop",
+				Threshold:   28,
+				TargetDay:   25,
+				FoodBudget:  8,
+				SpawnBudget: 4,
+				ZapBudget:   4,
+			},
+		},
 	}
 }
 

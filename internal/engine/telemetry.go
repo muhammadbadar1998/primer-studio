@@ -56,6 +56,21 @@ type AltruismTelemetry struct {
 	Hamilton        float64
 }
 
+type SocietyTelemetry struct {
+	Foragers    int
+	Builders    int
+	Traders     int
+	Raiders     int
+	Shelters    int
+	Granaries   int
+	FoodStock   float64
+	GranaryFood float64
+	Materials   float64
+	Treasury    float64
+	Gini        float64
+	Drought     float64
+}
+
 // Telemetry is one day of derived analytics.
 type Telemetry struct {
 	Day        int
@@ -67,6 +82,7 @@ type Telemetry struct {
 	Market     *MarketTelemetry
 	Epidemic   *EpidemicTelemetry
 	Altruism   *AltruismTelemetry
+	Society    *SocietyTelemetry
 }
 
 func (t *Telemetry) AddGroup(key, label string, count int) {

@@ -72,6 +72,7 @@ func TestStoryCountsMatchWorldPopulation(t *testing.T) {
 		engine.ModuleRPS,
 		engine.ModuleMarket,
 		engine.ModuleEpidemic,
+		engine.ModuleSociety,
 	} {
 		mod, _ := NewModule(id)
 		eng, err := engine.NewEngine(engine.Config{Seed: 23, TicksPerDay: 30, Bounds: 600, ModuleID: id}, mod)

@@ -89,7 +89,7 @@ func DioramaPalette(th *Theme, modID engine.ModuleID, base DayLight) (top, side,
 	top = base.BoardTop
 	side = base.BoardSide
 	switch modID {
-	case engine.ModuleNatural, engine.ModuleHawkDove, engine.ModuleAltruism, engine.ModuleSandbox:
+	case engine.ModuleNatural, engine.ModuleHawkDove, engine.ModuleAltruism, engine.ModuleSociety, engine.ModuleSandbox:
 		if th.Dark {
 			top = LerpColor(base.BoardTop, color.RGBA{0x4A, 0x5B, 0x4C, 0xFF}, 0.55)
 			side = LerpColor(base.BoardSide, color.RGBA{0x4A, 0x3B, 0x2E, 0xFF}, 0.55)
