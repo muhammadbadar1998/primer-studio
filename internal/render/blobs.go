@@ -62,6 +62,12 @@ type Arena struct {
 	ringUsed     [ringSlots]bool
 	foodPips     vector.Path
 	hasPips      bool
+	carryTimber  vector.Path
+	hasTimber    bool
+	carryCoin    vector.Path
+	hasCoin      bool
+	hungerAlert  vector.Path
+	hasHunger    bool
 	brows        vector.Path
 	hasBrows     bool
 	mouths       vector.Path
@@ -789,7 +795,6 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 
 	// Pass 2: blob bodies + accumulate accessories and status rings.
 	isNatural := modID == engine.ModuleNatural
-	isNaturalFood := modID == engine.ModuleNatural || modID == engine.ModuleSandbox
 	isEpidemic := modID == engine.ModuleEpidemic
 	a.resetEffects()
 	for i := range order {
@@ -881,16 +886,38 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 		}
 
 		a.appendAccessory(da, cx, cy, r)
-		if isNaturalFood && da.a.Food >= 1 {
+		foodPips, hasLog, hasCoin, isHungry := blobDiegeticCues(modID, da.a)
+		if foodPips > 0 {
 			pipR := float32(clamp(float64(r)*0.24, 1.8, 4.8))
 			py := cy + r*0.56
-			if da.a.Food >= 2 {
+			if foodPips >= 2 {
 				appendCircle(&a.foodPips, cx-pipR*1.25, py, pipR)
 				appendCircle(&a.foodPips, cx+pipR*1.25, py, pipR)
 			} else {
 				appendCircle(&a.foodPips, cx, py, pipR)
 			}
 			a.hasPips = true
+		}
+		if hasLog {
+			lw := float32(clamp(float64(r)*0.55, 4, 9))
+			lh := lw * 0.45
+			lx, ly := cx+r*0.55, cy+r*0.12
+			a.carryTimber.MoveTo(lx, ly)
+			a.carryTimber.LineTo(lx+lw, ly)
+			a.carryTimber.LineTo(lx+lw, ly+lh)
+			a.carryTimber.LineTo(lx, ly+lh)
+			a.carryTimber.Close()
+			a.hasTimber = true
+		}
+		if hasCoin {
+			cr := float32(clamp(float64(r)*0.22, 1.8, 4.2))
+			appendCircle(&a.carryCoin, cx+r*0.72, cy+r*0.18, cr)
+			a.hasCoin = true
+		}
+		if isHungry {
+			hr := float32(clamp(float64(r)*0.19, 1.6, 3.6))
+			appendCircle(&a.hungerAlert, cx-r*0.62, cy-r*0.88, hr)
+			a.hasHunger = true
 		}
 
 		ring := da.visual.Ring
@@ -930,6 +957,20 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 		pipClr := th.Role(engine.RoleTertiary)
 		vector.FillPath(dst, &a.foodPips, nil, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(pipClr)})
 		vector.StrokePath(dst, &a.foodPips, &vector.StrokeOptions{Width: 0.8}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(shade(pipClr, 0.55))})
+	}
+	if a.hasTimber {
+		woodClr := color.RGBA{0x9C, 0x66, 0x3A, 0xFF}
+		vector.FillPath(dst, &a.carryTimber, nil, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(woodClr)})
+		vector.StrokePath(dst, &a.carryTimber, &vector.StrokeOptions{Width: 0.8}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(shade(woodClr, 0.55))})
+	}
+	if a.hasCoin {
+		coinClr := th.Role(engine.RoleYellow)
+		vector.FillPath(dst, &a.carryCoin, nil, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(coinClr)})
+		vector.StrokePath(dst, &a.carryCoin, &vector.StrokeOptions{Width: 0.8}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(shade(coinClr, 0.65))})
+	}
+	if a.hasHunger {
+		alertClr := th.Role(engine.RoleAlert)
+		vector.FillPath(dst, &a.hungerAlert, nil, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(alertClr)})
 	}
 	if a.hasHappyEyes {
 		vector.StrokePath(dst, &a.happyEyes, &vector.StrokeOptions{Width: 1.5, LineCap: vector.LineCapRound}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: colorScale(th.Role(engine.RoleCharcoal))})
@@ -1103,6 +1144,12 @@ func (a *Arena) resetEffects() {
 	a.halo.Reset()
 	a.foodPips.Reset()
 	a.hasPips = false
+	a.carryTimber.Reset()
+	a.hasTimber = false
+	a.carryCoin.Reset()
+	a.hasCoin = false
+	a.hungerAlert.Reset()
+	a.hasHunger = false
 	a.brows.Reset()
 	a.hasBrows = false
 	a.mouths.Reset()
@@ -1167,6 +1214,27 @@ func ringColor(th *Theme, ring engine.StatusRing) color.RGBA {
 	default:
 		return th.Accent
 	}
+}
+
+func blobDiegeticCues(modID engine.ModuleID, a *engine.Agent) (foodPips int, carryTimber, carryCoin, hungry bool) {
+	if a == nil || !a.Alive {
+		return 0, false, false, false
+	}
+	if modID == engine.ModuleNatural || modID == engine.ModuleSandbox || modID == engine.ModuleSociety || modID == engine.ModuleHawkDove {
+		if a.Food >= 2 {
+			foodPips = 2
+		} else if a.Food >= 1 {
+			foodPips = 1
+		}
+	}
+	if modID == engine.ModuleSociety {
+		carryTimber = a.Kind == 1 && a.Surplus >= 1.0
+		carryCoin = a.Kind == 2 && a.Wealth >= 6
+	}
+	if a.Energy > 0 && a.Energy < 22 && (modID == engine.ModuleNatural || modID == engine.ModuleSociety || modID == engine.ModuleSandbox || modID == engine.ModuleHawkDove) {
+		hungry = true
+	}
+	return foodPips, carryTimber, carryCoin, hungry
 }
 
 func appendCircle(p *vector.Path, cx, cy, r float32) {

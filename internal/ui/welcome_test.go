@@ -1,0 +1,99 @@
+package ui
+
+import (
+	"image"
+	"strings"
+	"testing"
+
+	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/muhammadbadar1998/primer-studio/internal/engine"
+	"github.com/muhammadbadar1998/primer-studio/internal/render"
+)
+
+func TestNewAppStartsInCleanPlayMode(t *testing.T) {
+	app := NewApp()
+	if app.playing {
+		t.Fatal("NewApp() should start paused")
+	}
+	if !app.sidebarCollapsed || app.labOpen {
+		t.Fatalf("NewApp() should start in clean Play mode (sidebarCollapsed=true, labOpen=false); got collapsed=%v labOpen=%v",
+			app.sidebarCollapsed, app.labOpen)
+	}
+	if app.welcomeDismissed {
+		t.Fatal("NewApp() should show the Day-0 welcome brief until dismissed or started")
+	}
+
+	app.setLabMode(true)
+	if !app.labOpen || app.sidebarCollapsed {
+		t.Fatalf("setLabMode(true) failed: labOpen=%v sidebarCollapsed=%v", app.labOpen, app.sidebarCollapsed)
+	}
+	app.setLabMode(false)
+	if app.labOpen || !app.sidebarCollapsed {
+		t.Fatalf("setLabMode(false) failed: labOpen=%v sidebarCollapsed=%v", app.labOpen, app.sidebarCollapsed)
+	}
+
+	// Pressing Space starts playback and dismisses the welcome brief.
+	app.handleShortcuts(Input{JustKeys: map[ebiten.Key]bool{ebiten.KeySpace: true}})
+	if !app.playing || !app.welcomeDismissed {
+		t.Fatalf("Space should start playback and dismiss welcome: playing=%v dismissed=%v", app.playing, app.welcomeDismissed)
+	}
+}
+
+func TestWelcomeCardRectStaysInStage(t *testing.T) {
+	stage := image.Rect(60, 64, 1300, 820)
+	toolbar := image.Rect(460, 778, 900, 810)
+	r := welcomeCardRect(stage, toolbar)
+	if r.Empty() {
+		t.Fatal("expected non-empty welcomeCardRect for standard desktop stage")
+	}
+	if !r.In(stage) {
+		t.Fatalf("welcomeCardRect %v escaped stage %v", r, stage)
+	}
+	if r.Max.Y >= toolbar.Min.Y {
+		t.Fatalf("welcomeCardRect bottom %d overlaps toolbar top %d", r.Max.Y, toolbar.Min.Y)
+	}
+
+	// Tiny stage degrades cleanly to empty so caller uses compact Start CTA.
+	tinyStage := image.Rect(0, 0, 240, 200)
+	tinyToolbar := image.Rect(20, 165, 220, 192)
+	if !welcomeCardRect(tinyStage, tinyToolbar).Empty() {
+		t.Fatal("tiny stage should yield empty welcomeCardRect to trigger compact CTA fallback")
+	}
+}
+
+func TestPickOverlayTooltipPriorityAndText(t *testing.T) {
+	cam := render.Camera{OriginX: 500, OriginY: 150, Zoom: 1.0}
+	sxShelter, syShelter := cam.WorldToScreen(200, 200)
+	sxGranary, syGranary := cam.WorldToScreen(400, 400)
+	sxTree, syTree := cam.WorldToScreen(520, 520)
+
+	// Place an enclosing Plot A circle under Shelter to verify structure takes priority over plot.
+	overlays := []engine.Overlay{
+		{Kind: engine.OverlayCircle, X: 200, Y: 200, Radius: 110, Label: "Plot A"},
+		{Kind: engine.OverlayShelter, X: 200, Y: 200},
+		{Kind: engine.OverlayGranary, X: 400, Y: 400, Label: "8/25"},
+		{Kind: engine.OverlayTree, X: 520, Y: 520},
+	}
+
+	tipShelter := PickOverlayTooltip(overlays, cam, sxShelter, syShelter, engine.ModuleSociety)
+	if !strings.Contains(tipShelter, "Shelter") || !strings.Contains(tipShelter, "45%") {
+		t.Fatalf("expected Shelter tooltip over enclosing plot, got %q", tipShelter)
+	}
+
+	tipGranary := PickOverlayTooltip(overlays, cam, sxGranary, syGranary, engine.ModuleSociety)
+	if !strings.Contains(tipGranary, "Granary (8/25)") {
+		t.Fatalf("expected Granary (8/25) tooltip, got %q", tipGranary)
+	}
+
+	tipTree := PickOverlayTooltip(overlays, cam, sxTree, syTree, engine.ModuleSociety)
+	if !strings.Contains(tipTree, "Timber Grove") {
+		t.Fatalf("expected Timber Grove tooltip for Society tree, got %q", tipTree)
+	}
+
+	// Hover inside Plot A away from Shelter -> falls back to Plot A zone tooltip.
+	sxPlot, syPlot := cam.WorldToScreen(255, 200)
+	tipPlot := PickOverlayTooltip(overlays, cam, sxPlot, syPlot, engine.ModuleSociety)
+	if !strings.Contains(tipPlot, "Plot A") || !strings.Contains(tipPlot, "Private") {
+		t.Fatalf("expected Plot A tooltip away from Shelter, got %q", tipPlot)
+	}
+}

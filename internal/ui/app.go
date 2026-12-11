@@ -158,6 +158,8 @@ type App struct {
 	turboTargetDays int
 
 	sidebarCollapsed      bool
+	labOpen               bool
+	welcomeDismissed      bool
 	sidebarTab            int
 	analyticsOpen         bool
 	analyticsExpanded     bool
@@ -256,7 +258,9 @@ func NewApp() *App {
 		branchDay:         -1,
 		modal:             modalNone,
 		providerErr:       "",
-		sidebarCollapsed:  false,
+		sidebarCollapsed:  true,
+		labOpen:           false,
+		welcomeDismissed:  false,
 		analyticsExpanded: false,
 		legendOpen:        true,
 		showFX:            true,
@@ -608,6 +612,12 @@ func (a *App) handleShortcuts(in Input) {
 	switch {
 	case just(ebiten.KeySpace):
 		a.playing = !a.playing
+		if a.playing {
+			a.welcomeDismissed = true
+			if a.sfx != nil {
+				a.sfx.Unlock()
+			}
+		}
 		if a.turbo != nil && !a.playing {
 			a.cancelTurbo()
 		}

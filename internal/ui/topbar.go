@@ -40,11 +40,9 @@ func (a *App) drawTopBar(dst *ebiten.Image) {
 	brandRight := 28 + int(brandW)
 
 	infos := modules.AllInfos()
-	names := make([]string, len(infos))
 	current := 0
 	activeCfg := a.activeSide().eng.Config().ModuleID
 	for i, info := range infos {
-		names[i] = info.Short
 		if info.ID == activeCfg {
 			current = i
 		}
@@ -80,68 +78,86 @@ func (a *App) drawTopBar(dst *ebiten.Image) {
 		a.tk.noteTooltip("Toggle procedural sound effects (M).")
 	}
 
-	cineStyle := buttonNormal
-	if a.cinema {
-		cineStyle = buttonAccent
+	labStyle := buttonNormal
+	if a.labOpen {
+		labStyle = buttonAccent
 	}
-	cineRect := pack.next(44)
-	if a.tk.button(dst, "cinema", cineRect, "Cine", cineStyle) {
-		a.toggleCinema()
+	labRect := pack.next(42)
+	if a.tk.button(dst, "lab", labRect, "Lab", labStyle) {
+		a.setLabMode(!a.labOpen)
 	}
-	if a.tk.hover(cineRect) {
-		a.tk.noteTooltip("Toggle Cinema / Play Mode (H) — hides sidebar & engineering chrome.")
-	}
-
-	splitRect := pack.next(38)
-	splitStyle := buttonNormal
-	if a.split {
-		splitStyle = buttonAccent
-	}
-	if a.tk.button(dst, "split", splitRect, "A/B", splitStyle) {
-		a.setSplit(!a.split)
-	}
-	if a.tk.hover(splitRect) {
-		a.tk.noteTooltip("Split into A and B sides with the same seed to compare rules.")
+	if a.tk.hover(labRect) {
+		a.tk.noteTooltip("Show or hide Lab controls (parameters, presets, A/B compare, Seed & Turbo).")
 	}
 
-	if lay.W >= 1220 {
-		fitRect := pack.next(34)
-		if a.tk.button(dst, "fit", fitRect, "Fit", buttonNormal) {
-			a.fitActive()
+	if a.labOpen || a.cinema {
+		cineStyle := buttonNormal
+		if a.cinema {
+			cineStyle = buttonAccent
 		}
-		if a.tk.hover(fitRect) {
-			a.tk.noteTooltip("Fit the active side's board to its stage (F).")
+		cineRect := pack.next(44)
+		if a.tk.button(dst, "cinema", cineRect, "Cine", cineStyle) {
+			a.toggleCinema()
+		}
+		if a.tk.hover(cineRect) {
+			a.tk.noteTooltip("Toggle Cinema / Play Mode (H) — hides sidebar & engineering chrome.")
 		}
 	}
 
-	randRect := pack.next(38)
-	if a.tk.button(dst, "rand", randRect, "Rnd", buttonNormal) {
-		a.randomizeSeed()
-	}
-	if a.tk.hover(randRect) {
-		a.tk.noteTooltip("Draw a new random seed and restart the run.")
-	}
-
-	seedRect := pack.next(72)
-	value, changed, submitted := a.tk.textField(dst, "seed", seedRect, a.seedText, 10)
-	if changed {
-		a.seedText = value
-	}
-	if submitted {
-		if seed, err := strconv.ParseInt(value, 10, 64); err == nil {
-			a.applySeed(seed)
-		} else {
-			a.toast("Seed must be an integer", true)
+	if a.labOpen || a.split {
+		splitRect := pack.next(38)
+		splitStyle := buttonNormal
+		if a.split {
+			splitStyle = buttonAccent
+		}
+		if a.tk.button(dst, "split", splitRect, "A/B", splitStyle) {
+			a.setSplit(!a.split)
+		}
+		if a.tk.hover(splitRect) {
+			a.tk.noteTooltip("Split into A and B sides with the same seed to compare rules.")
 		}
 	}
-	if a.tk.hover(seedRect) {
-		a.tk.noteTooltip("Simulation RNG seed; press Enter to apply and restart.")
-	}
-	if lay.W >= 1240 {
-		seedLabel := "seed"
-		sw, _ := a.tk.txt.Measure(seedLabel, 10, false, false)
-		a.tk.txt.Draw(dst, seedLabel, float64(seedRect.Min.X)-sw-5, float64(buttonY)+9, 10, a.th.Muted, false, false)
-		pack.right -= int(sw) + 6
+
+	if a.labOpen {
+		if lay.W >= 1220 {
+			fitRect := pack.next(34)
+			if a.tk.button(dst, "fit", fitRect, "Fit", buttonNormal) {
+				a.fitActive()
+			}
+			if a.tk.hover(fitRect) {
+				a.tk.noteTooltip("Fit the active side's board to its stage (F).")
+			}
+		}
+
+		randRect := pack.next(38)
+		if a.tk.button(dst, "rand", randRect, "Rnd", buttonNormal) {
+			a.randomizeSeed()
+		}
+		if a.tk.hover(randRect) {
+			a.tk.noteTooltip("Draw a new random seed and restart the run.")
+		}
+
+		seedRect := pack.next(72)
+		value, changed, submitted := a.tk.textField(dst, "seed", seedRect, a.seedText, 10)
+		if changed {
+			a.seedText = value
+		}
+		if submitted {
+			if seed, err := strconv.ParseInt(value, 10, 64); err == nil {
+				a.applySeed(seed)
+			} else {
+				a.toast("Seed must be an integer", true)
+			}
+		}
+		if a.tk.hover(seedRect) {
+			a.tk.noteTooltip("Simulation RNG seed; press Enter to apply and restart.")
+		}
+		if lay.W >= 1240 {
+			seedLabel := "seed"
+			sw, _ := a.tk.txt.Measure(seedLabel, 10, false, false)
+			a.tk.txt.Draw(dst, seedLabel, float64(seedRect.Min.X)-sw-5, float64(buttonY)+9, 10, a.th.Muted, false, false)
+			pack.right -= int(sw) + 6
+		}
 	}
 
 	if a.turbo != nil && a.turbo.Running() {
@@ -154,7 +170,7 @@ func (a *App) drawTopBar(dst *ebiten.Image) {
 		lw, _ := a.tk.txt.Measure(label, 10, true, false)
 		a.tk.txt.Draw(dst, label, float64(cancelRect.Min.X)-lw-6, float64(buttonY)+9, 10, a.th.Role(engine.RoleSecondary), true, false)
 		pack.right -= int(lw) + 10
-	} else {
+	} else if a.labOpen {
 		turboRect := pack.next(52)
 		if a.tk.button(dst, "turbo", turboRect, "Turbo", buttonNormal) {
 			a.startTurbo(a.turboTarget())
@@ -188,13 +204,15 @@ func (a *App) drawTopBar(dst *ebiten.Image) {
 	if a.tk.button(dst, "reset", resetRect, "Reset", buttonNormal) {
 		a.resetActive()
 	}
-	dayRect := pack.next(36)
-	if a.tk.button(dst, "step-day", dayRect, "Day", buttonNormal) {
-		a.stepDay()
-	}
-	tickRect := pack.next(38)
-	if a.tk.button(dst, "step-tick", tickRect, "Tick", buttonNormal) {
-		a.stepTick()
+	if a.labOpen {
+		dayRect := pack.next(36)
+		if a.tk.button(dst, "step-day", dayRect, "Day", buttonNormal) {
+			a.stepDay()
+		}
+		tickRect := pack.next(38)
+		if a.tk.button(dst, "step-tick", tickRect, "Tick", buttonNormal) {
+			a.stepTick()
+		}
 	}
 	playLabel := "Play"
 	playStyle := buttonAccent
@@ -205,6 +223,12 @@ func (a *App) drawTopBar(dst *ebiten.Image) {
 	playRect := pack.next(52)
 	if a.tk.button(dst, "play", playRect, playLabel, playStyle) {
 		a.playing = !a.playing
+		if a.playing {
+			a.welcomeDismissed = true
+			if a.sfx != nil {
+				a.sfx.Unlock()
+			}
+		}
 		if !a.playing {
 			a.cancelTurbo()
 		}
@@ -220,8 +244,20 @@ func (a *App) drawTopBar(dst *ebiten.Image) {
 	moduleLeft := brandRight + 10
 	moduleMaxRight := pack.right - 2
 	moduleW := moduleMaxRight - moduleLeft
-	if moduleW > 190 {
-		moduleW = 190
+	maxModuleW := 225
+	if a.labOpen {
+		maxModuleW = 190
+	}
+	if moduleW > maxModuleW {
+		moduleW = maxModuleW
+	}
+	names := make([]string, len(infos))
+	for i, info := range infos {
+		if moduleW >= 180 {
+			names[i] = info.Name
+		} else {
+			names[i] = info.Short
+		}
 	}
 	if moduleW >= 60 {
 		moduleRect := image.Rect(moduleLeft, buttonY, moduleLeft+moduleW, buttonY+buttonH)

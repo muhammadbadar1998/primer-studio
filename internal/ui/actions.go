@@ -54,6 +54,7 @@ func (a *App) loadPreset(p presets.Preset) {
 	}
 	a.active = 0
 	a.playing = false
+	a.welcomeDismissed = false
 	a.speed = 1
 	a.analyticsTab = tabPopulation
 	a.inspectorOpen = false
@@ -112,6 +113,7 @@ func (a *App) setModule(id engine.ModuleID) {
 		a.tk.scrolls["sidebar"] = 0
 	}
 	a.playing = false
+	a.welcomeDismissed = false
 	a.paramRev++
 	a.toast("Module: "+m.Info().Name, false)
 }
@@ -134,6 +136,23 @@ func (a *App) setTool(t engine.GodTool) {
 	a.tool = t
 }
 
+func (a *App) setLabMode(open bool) {
+	a.labOpen = open
+	a.sidebarCollapsed = !open
+	if open && a.cinema {
+		a.cinema = false
+		a.analyticsOpen = a.savedAnalyticsOpen
+		a.inspectorOpen = a.savedInspectorOpen
+		a.legendOpen = a.savedLegendOpen
+		a.debugHUD = a.savedDebugHUD
+	}
+	for i := 0; i < len(a.sides); i++ {
+		if a.sides[i] != nil {
+			a.sides[i].fitPending = true
+		}
+	}
+}
+
 func (a *App) toggleCinema() {
 	if !a.cinema {
 		a.savedSidebarCollapsed = a.sidebarCollapsed
@@ -149,6 +168,7 @@ func (a *App) toggleCinema() {
 	} else {
 		a.cinema = false
 		a.sidebarCollapsed = a.savedSidebarCollapsed
+		a.labOpen = !a.sidebarCollapsed
 		a.analyticsOpen = a.savedAnalyticsOpen
 		a.inspectorOpen = a.savedInspectorOpen
 		a.legendOpen = a.savedLegendOpen
@@ -233,6 +253,7 @@ func (a *App) setSplit(on bool) {
 		a.toast("A/B split disabled; keeping the active side", false)
 	}
 	a.playing = false
+	a.welcomeDismissed = false
 	a.paramRev++
 }
 
@@ -274,6 +295,7 @@ func (a *App) applySeed(seed int64) {
 	}
 	a.seedText = strconv.FormatInt(seed, 10)
 	a.playing = false
+	a.welcomeDismissed = false
 	a.paramRev++
 	a.toast(fmt.Sprintf("Seed set to %d; run restarted", seed), false)
 }
@@ -479,6 +501,7 @@ func (a *App) applyScenario(sc storage.Scenario) error {
 	}
 	a.active = 0
 	a.playing = false
+	a.welcomeDismissed = false
 	a.speed = 1
 	a.analyticsTab = tabPopulation
 	a.inspectorOpen = false
