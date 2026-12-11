@@ -153,6 +153,19 @@ func All() []Preset {
 				{Day: 22, Label: "Rains Return", Params: engine.Params{"drought_severity": 0.10}},
 			}},
 		},
+		{
+			ID: "society-living-civ", Name: "Society: Living Civilization",
+			Description: "Evolving citizens build shelters & granaries, then face a Day-10 drought and Day-16 plague outbreak.",
+			Seed:        803, TicksPerDay: 300,
+			A: Variant{Module: engine.ModuleSociety, Label: "A", Params: engine.Params{
+				"property_regime": "private", "carrying_capacity": 140, "regrowth_rate": 0.45,
+				"tax_rate": 0.16, "raider_share": 0.10, "starting_population": 44,
+				"evolve_traits": true, "trait_mutation": 0.16,
+			}, Schedule: []engine.ScheduledChange{
+				{Day: 10, Label: "Drought Strikes", Params: engine.Params{"drought_severity": 0.50}},
+				{Day: 16, Label: "Plague Outbreak", Params: engine.Params{"drought_severity": 0.05, "plague_enabled": true, "plague_beta": 0.22}},
+			}},
+		},
 	}
 }
 

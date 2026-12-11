@@ -93,7 +93,7 @@ func (e *Engine) beginDayLocked() {
 func (e *Engine) applyScheduleLocked(day int) {
 	for _, change := range e.schedule {
 		if change.Day == day {
-			_ = e.module.SetParams(change.Params)
+			_ = e.module.SetParams(Merge(e.module.Params(), change.Params))
 		}
 	}
 }

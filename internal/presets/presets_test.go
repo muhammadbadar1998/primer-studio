@@ -8,8 +8,8 @@ import (
 
 func TestAllPresetsPresentAndValid(t *testing.T) {
 	all := All()
-	if len(all) != 12 {
-		t.Fatalf("have %d presets, want 12", len(all))
+	if len(all) != 13 {
+		t.Fatalf("have %d presets, want 13", len(all))
 	}
 	seen := make(map[string]bool)
 	for _, p := range all {
@@ -25,7 +25,7 @@ func TestAllPresetsPresentAndValid(t *testing.T) {
 		"natural-speed-size", "natural-sense-scarce", "hawk-dove-balanced",
 		"hawk-dove-takeover", "green-beard-collapse", "kin-hamilton",
 		"tit-for-tat", "rps-spatial-vs-mixed", "market-ceiling-shock", "epidemic-endemic-waves",
-		"society-commons", "society-drought-granaries",
+		"society-commons", "society-drought-granaries", "society-living-civ",
 	} {
 		if _, ok := Find(id); !ok {
 			t.Fatalf("missing preset %s", id)
@@ -137,5 +137,32 @@ func TestEpidemicPresetStillOutbreaks(t *testing.T) {
 	}
 	if tel.Epidemic.Cumulative < 24 {
 		t.Fatalf("epidemic preset cumulative at day 20 = %d, want >= 24 (3x initial_infected)", tel.Epidemic.Cumulative)
+	}
+}
+
+func TestLivingCivilizationPresetSchedule(t *testing.T) {
+	p, ok := Find("society-living-civ")
+	if !ok {
+		t.Fatal("missing society-living-civ preset")
+	}
+	eng, err := p.Build(0, 300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for day := 0; day < 20; day++ {
+		eng.StepDay()
+	}
+	if !engine.Bool(eng.Params(), "plague_enabled", false) {
+		t.Fatal("expected Day-16 schedule to enable plague_enabled")
+	}
+	tel := eng.Telemetry()
+	if tel.Population < 10 {
+		t.Fatalf("expected living civilization to survive past day 20, pop=%d", tel.Population)
+	}
+	if _, ok := tel.Value("speed"); !ok {
+		t.Fatal("expected speed trait in telemetry")
+	}
+	if _, ok := tel.Value("infected"); !ok {
+		t.Fatal("expected infected metric in telemetry after Day-16 plague")
 	}
 }

@@ -230,3 +230,108 @@ func TestSocietyStorytellerAndDescribeAgent(t *testing.T) {
 		t.Fatalf("BriefLabel unexpected: %q", lbl)
 	}
 }
+
+func TestSocietyTraitEvolutionAndPlagueSpread(t *testing.T) {
+	runSim := func() (speedSpread float64, sawInfected, sawRecovered bool, sig [32]byte) {
+		m := NewSociety()
+		if err := m.SetParams(engine.Params{
+			"property_regime":     "private",
+			"carrying_capacity":   120,
+			"starting_population": 48,
+			"evolve_traits":       true,
+			"trait_mutation":      0.45,
+			"plague_enabled":      true,
+			"plague_beta":         0.35,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		e, err := engine.NewEngine(engine.Config{
+			Seed: 803, TicksPerDay: 60, Bounds: 800, ModuleID: engine.ModuleSociety,
+		}, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for day := 0; day < 15; day++ {
+			e.StepDay()
+			e.View(func(w *engine.World, _ engine.Module) {
+				for i := range w.Agents {
+					a := &w.Agents[i]
+					if !a.Alive {
+						continue
+					}
+					if a.InfectionState == StateI {
+						sawInfected = true
+					} else if a.InfectionState == StateR {
+						sawRecovered = true
+					}
+				}
+			})
+		}
+		e.View(func(w *engine.World, mod engine.Module) {
+			minSp, maxSp := 999.0, -999.0
+			for i := range w.Agents {
+				a := &w.Agents[i]
+				if !a.Alive {
+					continue
+				}
+				if a.Speed < minSp {
+					minSp = a.Speed
+				}
+				if a.Speed > maxSp {
+					maxSp = a.Speed
+				}
+			}
+			if maxSp >= minSp {
+				speedSpread = maxSp - minSp
+			}
+			tel := mod.Telemetry(w)
+			if _, ok := tel.Value("speed"); !ok {
+				t.Fatalf("expected speed trait in Telemetry when evolve_traits=true")
+			}
+			if _, ok := tel.Value("infected"); !ok {
+				t.Fatalf("expected infected metric in Telemetry when plague_enabled=true")
+			}
+			sig = w.Signature()
+		})
+		return speedSpread, sawInfected, sawRecovered, sig
+	}
+
+	spreadA, infA, recA, sigA := runSim()
+	spreadB, _, _, sigB := runSim()
+	if sigA != sigB {
+		t.Fatalf("living civilization society not deterministic: %x != %x", sigA, sigB)
+	}
+	if spreadA <= 0.02 || spreadB <= 0.02 {
+		t.Fatalf("expected heritable trait spread > 0.02, got %.4f", spreadA)
+	}
+	if !infA || !recA {
+		t.Fatalf("expected plague to seed/spread and recover within 10 days: infected=%v recovered=%v", infA, recA)
+	}
+
+	// Verify ApplySpecial heals infected agents within radius.
+	mHeal := NewSociety()
+	eHeal, err := engine.NewEngine(engine.Config{
+		Seed: 804, TicksPerDay: 60, Bounds: 800, ModuleID: engine.ModuleSociety,
+	}, mHeal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var targetID int
+	eHeal.View(func(w *engine.World, _ engine.Module) {
+		w.Agents[0].X = 200
+		w.Agents[0].Y = 200
+		w.Agents[0].InfectionState = StateI
+		w.Agents[0].InfectiousUntil = w.Tick + 240
+		targetID = w.Agents[0].ID
+	})
+	count, lbl := eHeal.ApplySpecialAt(200, 200, 60)
+	if count == 0 || !strings.Contains(lbl, "Healing") {
+		t.Fatalf("expected ApplySpecialAt to report Healing, got count=%d label=%q", count, lbl)
+	}
+	eHeal.View(func(w *engine.World, _ engine.Module) {
+		idx, ok := w.Find(targetID)
+		if !ok || w.Agents[idx].InfectionState != StateR {
+			t.Fatalf("expected healed agent to transition to StateR, got state=%d", w.Agents[idx].InfectionState)
+		}
+	})
+}
