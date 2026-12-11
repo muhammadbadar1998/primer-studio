@@ -808,3 +808,73 @@ func TestTextPixelSnap(t *testing.T) {
 		t.Fatalf("snapTextPos(12.37, 45.82) = (%v, %v), want (12, 46)", sx, sy)
 	}
 }
+
+func TestApplyDroughtTintAndBoardCacheKey(t *testing.T) {
+	light := LightTheme()
+	cam := Camera{OriginX: 400, OriginY: 160, Zoom: 0.75}
+	baseTop := light.BoardTop
+	baseTuft := light.Role(engine.RoleTertiary)
+
+	dryTop, dryTuft := ApplyDroughtTint(light, baseTop, baseTuft, 0.85)
+	if dryTop == baseTop || dryTuft == baseTuft {
+		t.Fatalf("expected drought to shift top & tuft toward ochre: top=%v tuft=%v", dryTop, dryTuft)
+	}
+
+	kWet := makeBoardCacheKey(900, 600, light, cam, 800, 0.5, engine.ModuleSociety, BoardStyle{Diorama: true, Drought: 0.0})
+	kDry := makeBoardCacheKey(900, 600, light, cam, 800, 0.5, engine.ModuleSociety, BoardStyle{Diorama: true, Drought: 0.8})
+	if kWet == kDry {
+		t.Fatalf("drought severity change did not invalidate board cache key")
+	}
+}
+
+func TestTrailMapSampleDecayAndReset(t *testing.T) {
+	var tm TrailMap
+	w := engine.NewWorld(800, 100, engine.NewRNG(1))
+	w.AddAgent(engine.Agent{ID: 1, Alive: true, X: 200, Y: 200, VX: 1.5, VY: 0.5})
+
+	for tick := 1; tick <= 12; tick++ {
+		w.Tick = tick
+		tm.Sample(w)
+	}
+	cellSize := w.Bounds / float64(trailGridN)
+	idx := int(200/cellSize)*trailGridN + int(200/cellSize)
+	peak := tm.cells[idx]
+	if peak <= 0.20 {
+		t.Fatalf("expected moving agent to build trail density > 0.20, got %v", peak)
+	}
+
+	// Stop agent and advance ticks: trail should decay smoothly.
+	w.Agents[0].VX, w.Agents[0].VY = 0, 0
+	for tick := 13; tick <= 60; tick++ {
+		w.Tick = tick
+		tm.Sample(w)
+	}
+	if tm.cells[idx] >= peak {
+		t.Fatalf("idle trail cell did not decay: before=%v after=%v", peak, tm.cells[idx])
+	}
+
+	// World reset (Tick == 0) clears accumulated footpaths.
+	w.Tick = 0
+	tm.Sample(w)
+	if tm.cells[idx] != 0 {
+		t.Fatalf("Tick=0 did not reset trail cell, got %v", tm.cells[idx])
+	}
+}
+
+func TestWeatherFXRainTriggerOnDroughtRecovery(t *testing.T) {
+	var fx WeatherFX
+	fx.Update(0.5, 0.80)
+	if fx.rainTimer != 0 {
+		t.Fatalf("expected no rain while drought starts at 0.80, got %v", fx.rainTimer)
+	}
+	fx.Update(0.5, 0.10)
+	if fx.rainTimer <= 0 {
+		t.Fatalf("expected drought recovery 0.80 -> 0.10 to trigger rainTimer > 0, got %v", fx.rainTimer)
+	}
+	for i := 0; i < 20; i++ {
+		fx.Update(0.5, 0.10)
+	}
+	if fx.rainTimer != 0 {
+		t.Fatalf("rainTimer should expire to 0, got %v", fx.rainTimer)
+	}
+}

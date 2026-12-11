@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"image"
+	"math"
 	"os"
 	"strconv"
 	"time"
@@ -37,10 +38,13 @@ type side struct {
 	betRect       image.Rectangle
 	challengeRect image.Rectangle
 	startBtnRect  image.Rectangle
+	antCamRect    image.Rectangle
 	spawnVariant  int
 
 	shake      render.ScreenShake
 	zapFX      render.ZapVisuals
+	trails     render.TrailMap
+	weather    render.WeatherFX
 	matchup    matchupState
 	milestones milestoneTracker
 	bet        WinnerBet
@@ -739,6 +743,10 @@ func (a *App) updateFollow() {
 			continue
 		}
 		board := a.boardRect(i)
+		fitCam := s.cam
+		fitCam.Fit(s.eng.Config().Bounds, board)
+		wantZoom := math.Min(2.2, math.Max(s.cam.Zoom, fitCam.Zoom*1.35))
+		s.cam.Zoom += (wantZoom - s.cam.Zoom) * 0.08
 		cx := float64(board.Min.X + board.Dx()/2)
 		cy := float64(board.Min.Y + board.Dy()/2)
 		targetX := cx - (px-py)*0.8660254037844386*s.cam.Zoom

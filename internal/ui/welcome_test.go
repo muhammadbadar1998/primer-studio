@@ -7,6 +7,7 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/muhammadbadar1998/primer-studio/internal/engine"
+	"github.com/muhammadbadar1998/primer-studio/internal/modules"
 	"github.com/muhammadbadar1998/primer-studio/internal/render"
 )
 
@@ -101,5 +102,23 @@ func TestPickOverlayTooltipPriorityAndText(t *testing.T) {
 	tipPlot := PickOverlayTooltip(overlays, cam, sxPlot, syPlot, engine.ModuleSociety)
 	if !strings.Contains(tipPlot, "Plot A") || !strings.Contains(tipPlot, "Private") {
 		t.Fatalf("expected Plot A tooltip away from Shelter, got %q", tipPlot)
+	}
+}
+
+func TestBuildAgentBioAllKeyModules(t *testing.T) {
+	w := engine.NewWorld(800, 100, engine.NewRNG(1))
+	soc := modules.NewSociety()
+	soc.Init(w)
+	builder := &engine.Agent{ID: 14, Alive: true, Kind: 1, Surplus: 3.0, Wealth: 8, AgeDays: 4, Offspring: 2, Energy: 85}
+	bio := BuildAgentBio(engine.ModuleSociety, w, soc, builder)
+	if !strings.Contains(bio.Title, "Builder #14") || !strings.Contains(bio.Tagline, "Hauling") || !strings.Contains(bio.Tagline, "2 children") {
+		t.Fatalf("unexpected Society builder bio: %+v", bio)
+	}
+
+	nat := modules.NewNatural()
+	sprinter := &engine.Agent{ID: 7, Alive: true, Speed: 2.15, Size: 1.05, AgeDays: 5, Offspring: 1, Energy: 90}
+	bioNat := BuildAgentBio(engine.ModuleNatural, w, nat, sprinter)
+	if !strings.Contains(bioNat.Tagline, "Spd 2.15") || !strings.Contains(bioNat.Tagline, "1 child") {
+		t.Fatalf("unexpected Natural bio: %+v", bioNat)
 	}
 }
