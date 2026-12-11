@@ -784,3 +784,20 @@ func TestTextMeasureAndTruncateCache(t *testing.T) {
 		t.Fatalf("truncated string width %.2f exceeds max 72", tw)
 	}
 }
+
+func TestDiegeticCueFlagsForSocietyAndHunger(t *testing.T) {
+	builder := &engine.Agent{Alive: true, Kind: 1, Surplus: 2.5, Energy: 90}
+	if pips, log, coin, hungry := blobDiegeticCues(engine.ModuleSociety, builder); pips != 0 || !log || coin || hungry {
+		t.Fatalf("builder cues = (%d, %v, %v, %v), want (0, true, false, false)", pips, log, coin, hungry)
+	}
+
+	trader := &engine.Agent{Alive: true, Kind: 2, Food: 2.0, Wealth: 8.5, Energy: 80}
+	if pips, log, coin, hungry := blobDiegeticCues(engine.ModuleSociety, trader); pips != 2 || log || !coin || hungry {
+		t.Fatalf("trader cues = (%d, %v, %v, %v), want (2, false, true, false)", pips, log, coin, hungry)
+	}
+
+	starving := &engine.Agent{Alive: true, Kind: 0, Food: 0, Energy: 15}
+	if pips, _, _, hungry := blobDiegeticCues(engine.ModuleNatural, starving); pips != 0 || !hungry {
+		t.Fatalf("starving natural cues = (%d, %v), want (0, true)", pips, hungry)
+	}
+}

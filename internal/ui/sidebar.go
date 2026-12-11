@@ -28,7 +28,10 @@ func (a *App) drawSidebar(dst *ebiten.Image) {
 	if a.sidebarCollapsed {
 		expand := image.Rect(r.Min.X+6, r.Min.Y+8, r.Max.X-6, r.Min.Y+34)
 		if a.tk.button(dst, "sb-expand", expand, "»", buttonGhost) {
-			a.sidebarCollapsed = false
+			a.setLabMode(true)
+		}
+		if a.tk.hover(expand) {
+			a.tk.noteTooltip("Expand Lab sidebar (Presets, Parameters, Challenges)")
 		}
 		for i, label := range sidebarTabs {
 			rect := image.Rect(r.Min.X+6, r.Min.Y+44+i*32, r.Max.X-6, r.Min.Y+70+i*32)
@@ -41,7 +44,10 @@ func (a *App) drawSidebar(dst *ebiten.Image) {
 					a.tk.scrolls["sidebar"] = 0
 				}
 				a.sidebarTab = i
-				a.sidebarCollapsed = false
+				a.setLabMode(true)
+			}
+			if a.tk.hover(rect) {
+				a.tk.noteTooltip("Open Lab: " + label)
 			}
 		}
 		if progressLinkAvailable() {
@@ -58,7 +64,7 @@ func (a *App) drawSidebar(dst *ebiten.Image) {
 
 	collapse := image.Rect(r.Max.X-28, r.Min.Y+8, r.Max.X-8, r.Min.Y+30)
 	if a.tk.button(dst, "sb-collapse", collapse, "«", buttonGhost) {
-		a.sidebarCollapsed = true
+		a.setLabMode(false)
 	}
 	tabAreaW := float64(r.Dx()) - 40
 	tabW := tabAreaW / float64(len(sidebarTabs))

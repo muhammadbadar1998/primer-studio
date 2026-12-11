@@ -248,6 +248,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 		schedule := s.eng.Schedule()
 		stats := stageStats{live: s.scrubbed < 0}
 		var factions []FactionSlice
+		var overlays []engine.Overlay
 		a.viewWorld(s, func(w *engine.World, m engine.Module, h *engine.History) {
 			if !board.Empty() {
 				stageDst := dst.SubImage(board).(*ebiten.Image)
@@ -256,7 +257,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 					ShowGrid: a.toy.ShowGrid,
 				})
 				s.zapFX.DrawScorches(stageDst, a.th, renderCam)
-				overlays := m.Overlays(w)
+				overlays = m.Overlays(w)
 				render.DrawOverlays(stageDst, a.th, a.tk.txt, renderCam, overlays)
 				if inBoard && a.tool != engine.ToolInspect && s.scrubbed < 0 && a.turbo == nil {
 					wx, wy := s.cam.ScreenToWorld(posX, posY)
@@ -353,7 +354,16 @@ func (a *App) drawStages(dst *ebiten.Image) {
 		if a.toyMenuOpen && i == a.active {
 			a.toyMenuRect = a.drawToySettingsPopover(dst, stageRect, s.toolbarRect)
 		} else if !a.playing && stats.day == 0 && stats.tick == 0 && s.scrubbed < 0 && a.turbo == nil && i == a.active && !s.toolbarRect.Empty() {
-			s.startBtnRect = a.drawStartCTA(dst, stageRect, s.toolbarRect)
+			if !a.welcomeDismissed && !a.split {
+				s.startBtnRect = a.drawWelcomeBrief(dst, stageRect, s.toolbarRect, info, stats)
+			} else {
+				s.startBtnRect = a.drawStartCTA(dst, stageRect, s.toolbarRect)
+			}
+		}
+		if inBoard && s.hoverID == 0 && !a.toyMenuOpen && !rectContains(s.startBtnRect, posX, posY) {
+			if tip := PickOverlayTooltip(overlays, renderCam, posX, posY, info.ID); tip != "" {
+				a.tk.noteTooltip(tip)
+			}
 		}
 		var hudRect image.Rectangle
 		if a.cinema {
@@ -694,6 +704,7 @@ func (a *App) drawStartCTA(dst *ebiten.Image, stage, toolbar image.Rectangle) im
 	r := image.Rect(x, y, x+w, y+h)
 	if a.tk.button(dst, "start-cta", r, "Play / Space to Start", buttonAccent) {
 		a.playing = true
+		a.welcomeDismissed = true
 		if a.sfx != nil {
 			a.sfx.Unlock()
 		}
