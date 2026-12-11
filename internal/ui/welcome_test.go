@@ -22,6 +22,12 @@ func TestNewAppStartsInCleanPlayMode(t *testing.T) {
 	if app.welcomeDismissed {
 		t.Fatal("NewApp() should show the Day-0 welcome brief until dismissed or started")
 	}
+	if app.legendOpen {
+		t.Fatal("NewApp() should start with collapsed KEY legend so the stage is calm")
+	}
+	if pop := app.activeSide().eng.Population(); pop > 40 {
+		t.Fatalf("NewApp() starter population = %d, want calm starter <= 40", pop)
+	}
 
 	app.setLabMode(true)
 	if !app.labOpen || app.sidebarCollapsed {

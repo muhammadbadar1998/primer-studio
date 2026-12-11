@@ -78,13 +78,19 @@ func (t *Text) face(size float64, bold, mono bool) *text.GoTextFace {
 	return face
 }
 
+func snapTextPos(x, y float64) (float64, float64) {
+	return math.Round(x), math.Round(y)
+}
+
 func (t *Text) Draw(dst *ebiten.Image, s string, x, y, size float64, clr color.Color, bold, mono bool) {
 	if s == "" {
 		return
 	}
+	sx, sy := snapTextPos(x, y)
 	t.op.GeoM.Reset()
 	t.op.ColorScale.Reset()
-	t.op.GeoM.Translate(x, y)
+	t.op.Filter = ebiten.FilterNearest
+	t.op.GeoM.Translate(sx, sy)
 	t.op.ColorScale.ScaleWithColor(clr)
 	text.Draw(dst, s, t.face(size, bold, mono), &t.op)
 }

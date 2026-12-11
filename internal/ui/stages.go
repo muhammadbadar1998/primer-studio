@@ -366,6 +366,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 			}
 		}
 		var hudRect image.Rectangle
+		showWelcome := !a.welcomeDismissed && !a.playing && stats.day == 0 && stats.tick == 0 && !a.split && s.scrubbed < 0 && a.turbo == nil && i == a.active
 		if a.cinema {
 			dayLabel := fmt.Sprintf("Day %d", stats.day)
 			dw, _ := a.tk.txt.Measure(dayLabel, 13, true, false)
@@ -376,9 +377,11 @@ func (a *App) drawStages(dst *ebiten.Image) {
 			a.tk.txt.Draw(dst, dayLabel, float64(hr.Min.X+10), float64(hr.Min.Y+5), 13, a.th.Text, true, false)
 			hudRect = hr
 			s.legendRect = image.Rectangle{}
-		} else {
+		} else if !showWelcome {
 			hudRect = a.drawStageStats(dst, stageRect, s, stats, i)
 			s.legendRect = a.drawStageLegend(dst, stageRect, hudRect, stats, i)
+		} else {
+			s.legendRect = image.Rectangle{}
 		}
 		s.hudRect = hudRect
 		s.matchupRect = image.Rectangle{}

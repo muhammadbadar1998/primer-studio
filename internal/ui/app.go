@@ -262,7 +262,7 @@ func NewApp() *App {
 		labOpen:           false,
 		welcomeDismissed:  false,
 		analyticsExpanded: false,
-		legendOpen:        true,
+		legendOpen:        false,
 		showFX:            true,
 	}
 	a.tk = newToolkit(a.txt)
@@ -271,7 +271,12 @@ func NewApp() *App {
 	} else {
 		a.provider = p
 	}
-	eng, err := engine.NewEngine(engine.Config{Seed: 42, TicksPerDay: 300, ModuleID: engine.ModuleNatural}, mustModule(engine.ModuleNatural))
+	mod := mustModule(engine.ModuleNatural)
+	_ = mod.SetParams(engine.Params{
+		"starting_population": 36,
+		"food_count":          110,
+	})
+	eng, err := engine.NewEngine(engine.Config{Seed: 42, TicksPerDay: 300, ModuleID: engine.ModuleNatural}, mod)
 	if err != nil {
 		panic("primer-studio: engine init failed: " + err.Error())
 	}
@@ -396,7 +401,8 @@ func (a *App) liveTelemetry(s *side) (engine.Telemetry, bool) {
 	return tel, ok
 }
 
-// Layout maps the window into a logical canvas with a usable minimum size.
+// Layout maps the window into a logical canvas matching the viewport 1:1 down to
+// a compact minimum floor so text renders sharp without downscaling blur.
 func (a *App) Layout(outsideWidth, outsideHeight int) (int, int) {
 	w := outsideWidth
 	h := outsideHeight
@@ -406,11 +412,11 @@ func (a *App) Layout(outsideWidth, outsideHeight int) (int, int) {
 	if h <= 0 {
 		h = 960
 	}
-	if w < 1100 {
-		w = 1100
+	if w < 760 {
+		w = 760
 	}
-	if h < 700 {
-		h = 700
+	if h < 520 {
+		h = 520
 	}
 	return w, h
 }
