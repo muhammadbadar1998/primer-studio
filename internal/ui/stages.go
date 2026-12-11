@@ -182,6 +182,27 @@ func (a *App) drawStages(dst *ebiten.Image) {
 					if s.scrubbed >= 0 || a.turbo != nil {
 						a.toast("Resume live before using Herd", true)
 					}
+				case engine.ToolSpecial:
+					if s.scrubbed >= 0 || a.turbo != nil {
+						a.toast("Resume live before using Special power", true)
+					} else {
+						wx, wy := s.cam.ScreenToWorld(posX, posY)
+						worldR := (a.toy.ToolRadius * 1.25) / math.Max(0.35, s.cam.Zoom)
+						n, lbl := s.eng.ApplySpecialAt(wx, wy, worldR)
+						if s.eng.Config().ModuleID == engine.ModuleSociety {
+							s.weather.TriggerRain(4.5)
+						}
+						if n > 0 {
+							if lbl != "" {
+								a.toast(fmt.Sprintf("%s (%d)", lbl, n), false)
+							}
+							if a.sfx != nil {
+								a.sfx.Play(audio.SoundTrade, a.speed, a.turbo != nil, s.scrubbed)
+							}
+						} else if s.eng.Config().ModuleID != engine.ModuleSociety {
+							a.toast("No valid targets in range", false)
+						}
+					}
 				}
 			}
 			if a.in.WheelY != 0 {
@@ -627,10 +648,33 @@ func (a *App) drawStatusStrip(dst *ebiten.Image, stage image.Rectangle, s *side)
 	}
 }
 
+// SpecialToolMeta returns the contextual toolbar label and tooltip for ToolSpecial.
+func SpecialToolMeta(modID engine.ModuleID) (shortLabel, tooltip string) {
+	switch modID {
+	case engine.ModuleSociety:
+		return "6 Rain", "Call a localized Rain Blessing: grows food pellets and supplies builders (6)."
+	case engine.ModuleNatural, engine.ModuleSandbox:
+		return "6 Mutate", "Blast blobs with Mutagen to randomize speed, size & sense traits (6)."
+	case engine.ModuleEpidemic:
+		return "6 Vaccine", "Vaccinate susceptible/exposed blobs inside the ring to build immunity (6)."
+	case engine.ModuleMarket:
+		return "6 Coin", "Economic stimulus: boosts Buyer bids & cuts Seller costs in range (6)."
+	case engine.ModuleRPS:
+		return "6 Shift", "Cycle Rock/Paper/Scissors morphs inside the ring (6)."
+	default:
+		return "6 Inspire", "Convert aggressive/selfish strategies in range toward cooperation (6)."
+	}
+}
+
 func (a *App) drawToolToolbar(dst *ebiten.Image, stage image.Rectangle, index int) image.Rectangle {
 	if stage.Dx() < 260 {
 		return image.Rectangle{}
 	}
+	var modID engine.ModuleID
+	if index >= 0 && index < len(a.sides) && a.sides[index] != nil && a.sides[index].eng != nil {
+		modID = a.sides[index].eng.Config().ModuleID
+	}
+	specLabel, specTip := SpecialToolMeta(modID)
 	tools := []struct {
 		tool  engine.GodTool
 		label string
@@ -638,13 +682,14 @@ func (a *App) drawToolToolbar(dst *ebiten.Image, stage image.Rectangle, index in
 		w     int
 		wSm   int
 	}{
-		{engine.ToolInspect, "1 Inspect", "Inspect blobs & pan the board (1 or Esc).", 78, 68},
-		{engine.ToolDropFood, "2 Food", "Click or drag on the board to scatter food pellets (2).", 62, 54},
-		{engine.ToolSpawn, "3 Spawn", "Click on the board to spawn a module-appropriate entity (3).", 68, 60},
-		{engine.ToolZap, "4 Zap", "Strike with lightning, knockback & zap/quarantine (4).", 58, 50},
-		{engine.ToolHerd, "5 Herd", "Hold to attract blobs toward cursor; Shift+hold to repel (5).", 60, 52},
+		{engine.ToolInspect, "1 Inspect", "Inspect blobs & pan the board (1 or Esc).", 74, 64},
+		{engine.ToolDropFood, "2 Food", "Click or drag on the board to scatter food pellets (2).", 60, 52},
+		{engine.ToolSpawn, "3 Spawn", "Click on the board to spawn a module-appropriate entity (3).", 66, 58},
+		{engine.ToolZap, "4 Zap", "Strike with lightning, knockback & zap/quarantine (4).", 56, 48},
+		{engine.ToolHerd, "5 Herd", "Hold to attract blobs toward cursor; Shift+hold to repel (5).", 58, 50},
+		{engine.ToolSpecial, specLabel, specTip, 72, 62},
 	}
-	compact := stage.Dx() < 400
+	compact := stage.Dx() < 500
 	editW := 40
 	if compact {
 		editW = 36

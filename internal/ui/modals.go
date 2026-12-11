@@ -77,6 +77,13 @@ func (a *App) drawModals(dst *ebiten.Image) {
 			a.tk.txt.Draw(dst, "No surviving blobs remain on the board.", float64(mvpRect.Min.X)+12, float64(mvpRect.Min.Y)+32, 11, a.th.Muted, false, false)
 		}
 
+		rewindRect := image.Rect(int(x)+20, int(y+cardH)-40, int(x)+126, int(y+cardH)-14)
+		if a.tk.button(dst, "sum-rewind", rewindRect, "Rewind 2d", buttonNormal) {
+			a.rewindDays(2)
+		}
+		if a.tk.hover(rewindRect) {
+			a.tk.noteTooltip("Branch back 2 days and try a different intervention.")
+		}
 		cont := image.Rect(int(x+cardW)-220, int(y+cardH)-40, int(x+cardW)-124, int(y+cardH)-14)
 		if a.tk.button(dst, "sum-continue", cont, "Continue", buttonNormal) {
 			a.modal = modalNone

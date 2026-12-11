@@ -101,3 +101,77 @@ func TestModuleGodToolsAllModules(t *testing.T) {
 		e.StepTick()
 	}
 }
+
+func TestModuleSpecialToolAllModules(t *testing.T) {
+	for _, info := range AllInfos() {
+		m, ok := NewModule(info.ID)
+		if !ok {
+			t.Fatalf("NewModule(%q) failed", info.ID)
+		}
+		e, err := engine.NewEngine(engine.Config{
+			Seed:        11,
+			Bounds:      800,
+			TicksPerDay: 120,
+			MaxAgents:   500,
+			ModuleID:    info.ID,
+		}, m)
+		if err != nil {
+			t.Fatalf("NewEngine(%q): %v", info.ID, err)
+		}
+
+		// Pick coordinates over a matching target agent so every module's layout hits targets cleanly.
+		tx, ty := 400.0, 400.0
+		var targetID int
+		e.View(func(w *engine.World, _ engine.Module) {
+			for i := range w.Agents {
+				a := &w.Agents[i]
+				if !a.Alive {
+					continue
+				}
+				match := false
+				switch info.ID {
+				case engine.ModuleHawkDove:
+					match = a.Strategy == 0
+				case engine.ModulePD:
+					match = a.Strategy == StrategyAD
+				case engine.ModuleAltruism:
+					match = a.Kind == 0 && a.AltruismGene == 0
+				case engine.ModuleEpidemic:
+					match = a.InfectionState == StateS || a.InfectionState == StateE
+				default:
+					match = true
+				}
+				if match {
+					tx, ty = a.X, a.Y
+					targetID = a.ID
+					break
+				}
+			}
+		})
+
+		affected, lbl := e.ApplySpecialAt(tx, ty, 120)
+		if affected <= 0 || lbl == "" {
+			t.Fatalf("%s ApplySpecialAt(%.0f, %.0f) = (%d, %q), want affected > 0 and non-empty label",
+				info.ID, tx, ty, affected, lbl)
+		}
+
+		e.View(func(w *engine.World, _ engine.Module) {
+			switch info.ID {
+			case engine.ModuleEpidemic:
+				idx, ok := w.Find(targetID)
+				if !ok || w.Agents[idx].InfectionState != StateR {
+					t.Fatalf("epidemic vaccinated agent %d state = %d, want StateR (%d)", targetID, w.Agents[idx].InfectionState, StateR)
+				}
+			case engine.ModuleHawkDove:
+				idx, ok := w.Find(targetID)
+				if !ok || w.Agents[idx].Strategy != 1 {
+					t.Fatalf("hawk_dove inspired hawk %d strategy = %d, want 1 (Dove)", targetID, w.Agents[idx].Strategy)
+				}
+			case engine.ModuleSociety:
+				if lbl != "Rain Blessing" {
+					t.Fatalf("society special label = %q, want Rain Blessing", lbl)
+				}
+			}
+		})
+	}
+}

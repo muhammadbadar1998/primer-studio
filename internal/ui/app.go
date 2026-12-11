@@ -665,6 +665,10 @@ func (a *App) handleShortcuts(in Input) {
 		a.setTool(engine.ToolZap)
 	case just(ebiten.Key5):
 		a.setTool(engine.ToolHerd)
+	case just(ebiten.Key6):
+		a.setTool(engine.ToolSpecial)
+	case just(ebiten.KeyZ):
+		a.rewindDays(1)
 	case just(ebiten.KeyF3):
 		a.debugHUD = !a.debugHUD
 	case just(ebiten.KeyEscape):
@@ -852,6 +856,8 @@ func (a *App) resetActive() {
 	s := a.activeSide()
 	s.eng.Reset()
 	s.day0Valid = false
+	s.trails.Reset()
+	s.weather.Reset()
 	s.selectedID = 0
 	s.scrubbed = -1
 	s.spotlight = false
