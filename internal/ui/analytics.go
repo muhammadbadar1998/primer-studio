@@ -24,6 +24,7 @@ const (
 	tabEpidemic   = "epidemic"
 	tabAltruism   = "altruism"
 	tabHawkDove   = "hawk_dove"
+	tabSociety    = "society"
 )
 
 type analyticsTab struct {
@@ -138,6 +139,8 @@ func (a *App) drawAnalytics(dst *ebiten.Image) {
 			a.chartAltruism(a.chartBuf, local, s)
 		case tabHawkDove:
 			a.chartHawkDove(a.chartBuf, local, s)
+		case tabSociety:
+			a.chartSociety(a.chartBuf, local, s)
 		default:
 			a.drawEmpty(a.chartBuf, local, "No chart for this tab.")
 		}
@@ -219,6 +222,8 @@ func chartKey(kind engine.ChartKind) string {
 		return tabAltruism
 	case engine.ChartHawkDove:
 		return tabHawkDove
+	case engine.ChartSociety:
+		return tabSociety
 	default:
 		return ""
 	}
@@ -872,6 +877,45 @@ func (a *App) chartHawkDove(dst *ebiten.Image, content image.Rectangle, s *side)
 	a.drawScheduleMarkers(clip, p, s, float64(xs[0]), float64(xs[len(xs)-1]), true)
 }
 
+func (a *App) chartSociety(dst *ebiten.Image, content image.Rectangle, s *side) {
+	days := a.telemetryDays(s)
+	if len(days) < 2 {
+		a.drawEmpty(dst, content, "Run a day to collect society & resource telemetry.")
+		return
+	}
+	p := chartPlot(content)
+	buckets := max(80, int(p.W)/2)
+	idx := chartmath.DownsampleMinMaxFunc(len(days), buckets, func(i int) float64 {
+		v, _ := days[i].Value("food_stock")
+		return v
+	})
+	ds := pickDays(days, idx)
+	xs := dayNumbers(ds)
+	food := metricSeries(ds, "food_stock")
+	granary := metricSeries(ds, "granary_food")
+	treasury := metricSeries(ds, "treasury")
+	maxY := math.Max(10, math.Max(maxValues(food), math.Max(maxValues(granary), maxValues(treasury)))*1.12)
+
+	legend := []render.Series{
+		{Label: "Grove food", Color: a.th.Role(engine.RoleTertiary)},
+		{Label: "Granary food", Color: a.th.Role(engine.RoleYellow)},
+		{Label: "Treasury", Color: a.th.Role(engine.RolePrimary)},
+	}
+	title := "Commons & Reserves"
+	if latest, ok := a.latestTelemetryFor(s); ok && latest.Society != nil {
+		st := latest.Society
+		title = fmt.Sprintf("Commons · Shelters %d · Granaries %d · Gini %.2f · Drought %.0f%%",
+			st.Shelters, st.Granaries, st.Gini, st.Drought*100)
+	}
+	a.chartHeader(dst, content, title, legend)
+	render.DrawFrame(dst, a.th, a.tk.txt, p, "", "Day", "Units", float64(xs[0]), float64(xs[len(xs)-1]), 0, maxY)
+	clip := plotClip(dst, p)
+	render.DrawSeries(clip, p, zipPoints(xs, food), float64(xs[0]), float64(xs[len(xs)-1]), 0, maxY, a.th.Role(engine.RoleTertiary), 1.8, false)
+	render.DrawSeries(clip, p, zipPoints(xs, granary), float64(xs[0]), float64(xs[len(xs)-1]), 0, maxY, a.th.Role(engine.RoleYellow), 1.6, false)
+	render.DrawSeries(clip, p, zipPoints(xs, treasury), float64(xs[0]), float64(xs[len(xs)-1]), 0, maxY, a.th.Role(engine.RolePrimary), 1.4, true)
+	a.drawScheduleMarkers(clip, p, s, float64(xs[0]), float64(xs[len(xs)-1]), true)
+}
+
 func (a *App) latestTelemetryFor(s *side) (engine.Telemetry, bool) {
 	days := a.telemetryDays(s)
 	if len(days) > 0 {
@@ -958,17 +1002,17 @@ func (a *App) drawScheduleMarkers(dst *ebiten.Image, p render.Plot, s *side, min
 
 func groupColor(th *render.Theme, key string, fallbackIdx int) color.RGBA {
 	switch key {
-	case "alive", "tft", "buyer", "s":
+	case "alive", "tft", "buyer", "s", "builder":
 		return th.Role(engine.RolePrimary)
-	case "hawk", "fake", "ad", "i":
+	case "hawk", "fake", "ad", "i", "raider":
 		return th.Role(engine.RoleAlert)
 	case "dove", "gtft", "paper":
 		return th.Role(engine.RoleSky)
-	case "altruist", "ac", "scissors", "r":
+	case "altruist", "ac", "scissors", "r", "forager":
 		return th.Role(engine.RoleTertiary)
 	case "selfish", "random", "d":
 		return th.Role(engine.RoleNeutral)
-	case "beards", "pavlov", "e":
+	case "beards", "pavlov", "e", "trader":
 		return th.Role(engine.RoleYellow)
 	case "grudger":
 		return th.Role(engine.RolePurple)

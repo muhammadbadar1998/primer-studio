@@ -66,6 +66,10 @@ func TestModuleGodToolsAllModules(t *testing.T) {
 				if a0.InfectionState != StateE && a0.InfectionState != StateI {
 					t.Fatalf("epidemic Patient Zero state = %d, want StateE or StateI", a0.InfectionState)
 				}
+			case engine.ModuleSociety:
+				if a0.Kind != SocietyForager || a1.Kind != SocietyBuilder {
+					t.Fatalf("society kinds = (%d, %d), want (%d, %d)", a0.Kind, a1.Kind, SocietyForager, SocietyBuilder)
+				}
 			case engine.ModuleSandbox:
 				if a0.Speed < 1.8 {
 					t.Fatalf("sandbox Fast Mutant speed = %v, want >= 1.8", a0.Speed)

@@ -1,4 +1,4 @@
-// Package presets contains the ten typed built-in Primer Studio scenarios.
+// Package presets contains the twelve typed built-in Primer Studio scenarios.
 package presets
 
 import (
@@ -28,7 +28,7 @@ type Preset struct {
 	B           *Variant
 }
 
-// All returns the ten built-in presets in display order.
+// All returns the twelve built-in presets in display order.
 func All() []Preset {
 	return []Preset{
 		{
@@ -129,6 +129,28 @@ func All() []Preset {
 				"population": 260, "communities": 2, "bridge_rate": 0.01, "beta": 0.28,
 				"incubation_days": 4, "infectious_days": 10, "cfr": 0.01,
 				"immunity_days": 60, "vaccination_rate": 0.002, "initial_infected": 8,
+			}},
+		},
+		{
+			ID: "society-commons", Name: "Society: Tragedy of the Commons vs Private Plots",
+			Description: "Same seed, two institutions: A is open commons, B enforces private family plots.",
+			Seed:        801, TicksPerDay: 300,
+			A: Variant{Module: engine.ModuleSociety, Label: "A commons", Params: engine.Params{
+				"property_regime": "commons", "carrying_capacity": 85, "raider_share": 0.20, "starting_population": 52,
+			}},
+			B: &Variant{Module: engine.ModuleSociety, Label: "B private plots", Params: engine.Params{
+				"property_regime": "private", "carrying_capacity": 85, "raider_share": 0.20, "starting_population": 52,
+			}},
+		},
+		{
+			ID: "society-drought-granaries", Name: "Society: Drought & Granaries",
+			Description: "Builders stock shared granaries before severe drought strikes on Day 12.",
+			Seed:        802, TicksPerDay: 300,
+			A: Variant{Module: engine.ModuleSociety, Label: "A", Params: engine.Params{
+				"property_regime": "private", "carrying_capacity": 100, "tax_rate": 0.18, "starting_population": 48,
+			}, Schedule: []engine.ScheduledChange{
+				{Day: 12, Label: "Severe Drought", Params: engine.Params{"drought_severity": 0.80}},
+				{Day: 22, Label: "Rains Return", Params: engine.Params{"drought_severity": 0.10}},
 			}},
 		},
 	}

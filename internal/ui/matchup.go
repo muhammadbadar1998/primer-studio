@@ -161,6 +161,31 @@ func MatchupFactions(modID engine.ModuleID, w *engine.World) []FactionSlice {
 			{Key: "seller", Label: "Sellers", Count: sellers, Role: engine.RoleSecondary},
 		}
 
+	case engine.ModuleSociety:
+		var foragers, builders, traders, raiders int
+		for i := range w.Agents {
+			ag := &w.Agents[i]
+			if !ag.Alive {
+				continue
+			}
+			switch ag.Kind {
+			case 1:
+				builders++
+			case 2:
+				traders++
+			case 3:
+				raiders++
+			default:
+				foragers++
+			}
+		}
+		return []FactionSlice{
+			{Key: "forager", Label: "Foragers", Count: foragers, Role: engine.RoleTertiary},
+			{Key: "builder", Label: "Builders", Count: builders, Role: engine.RolePrimary},
+			{Key: "trader", Label: "Traders", Count: traders, Role: engine.RoleYellow},
+			{Key: "raider", Label: "Raiders", Count: raiders, Role: engine.RoleAlert},
+		}
+
 	default:
 		return nil
 	}
@@ -169,7 +194,7 @@ func MatchupFactions(modID engine.ModuleID, w *engine.World) []FactionSlice {
 // MatchupBetEligible reports whether a module supports the pre-Day-0 "Pick Your Winner" chip.
 func MatchupBetEligible(modID engine.ModuleID) bool {
 	switch modID {
-	case engine.ModuleHawkDove, engine.ModuleRPS, engine.ModuleAltruism, engine.ModulePD:
+	case engine.ModuleHawkDove, engine.ModuleRPS, engine.ModuleAltruism, engine.ModulePD, engine.ModuleSociety:
 		return true
 	default:
 		return false

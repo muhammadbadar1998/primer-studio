@@ -208,3 +208,27 @@ func (m *Sandbox) SpawnEntity(w *engine.World, x, y float64, _ int) (int, string
 func (m *Sandbox) ZapAgent(w *engine.World, agentID int) (bool, string) {
 	return defaultZap(w, agentID)
 }
+
+func (m *Society) SpawnEntity(w *engine.World, x, y float64, variant int) (int, string) {
+	roles := []struct {
+		kind  int
+		label string
+	}{
+		{SocietyForager, "Forager"},
+		{SocietyBuilder, "Builder"},
+		{SocietyTrader, "Trader"},
+		{SocietyRaider, "Raider"},
+	}
+	pick := roles[(variant%4+4)%4]
+	plot := ((variant % 3) + 3) % 3
+	id := addSpawnedAgent(w, engine.Agent{
+		X: x, Y: y, HomeX: m.plotCenters[plot][0], HomeY: m.plotCenters[plot][1],
+		Kind: pick.kind, Community: plot, Size: 1.0, Speed: 1.05, Sense: 115,
+		Energy: 100, Wealth: 6, Generation: 1,
+	})
+	return id, pick.label
+}
+
+func (m *Society) ZapAgent(w *engine.World, agentID int) (bool, string) {
+	return defaultZap(w, agentID)
+}

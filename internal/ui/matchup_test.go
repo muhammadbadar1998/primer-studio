@@ -50,6 +50,16 @@ func TestMatchupFactionsAllModules(t *testing.T) {
 	if got := MatchupFactions(engine.ModuleNatural, w); got != nil {
 		t.Fatalf("Natural factions = %+v, want nil", got)
 	}
+
+	wSoc := engine.NewWorld(800, 300, engine.NewRNG(2))
+	wSoc.AddAgent(engine.Agent{Alive: true, Kind: 0})
+	wSoc.AddAgent(engine.Agent{Alive: true, Kind: 1})
+	wSoc.AddAgent(engine.Agent{Alive: true, Kind: 2})
+	wSoc.AddAgent(engine.Agent{Alive: true, Kind: 3})
+	soc := MatchupFactions(engine.ModuleSociety, wSoc)
+	if len(soc) != 4 || soc[0].Count != 1 || soc[1].Count != 1 || soc[2].Count != 1 || soc[3].Count != 1 {
+		t.Fatalf("Society factions = %+v, want 1 each across 4 roles", soc)
+	}
 }
 
 func TestMatchupStateSmoothInterpolation(t *testing.T) {
