@@ -681,6 +681,8 @@ func (a *App) handleShortcuts(in Input) {
 		a.setTool(engine.ToolHerd)
 	case just(ebiten.Key6):
 		a.setTool(engine.ToolSpecial)
+	case just(ebiten.Key7):
+		a.setTool(engine.ToolWall)
 	case just(ebiten.KeyZ):
 		a.rewindDays(1)
 	case just(ebiten.KeyF3):

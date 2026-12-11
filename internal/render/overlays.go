@@ -116,6 +116,38 @@ func DrawOverlays(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, overlays 
 	}
 }
 
+// DrawBarriers renders user-placed stone wall posts in isometric depth order using
+// GPU-cached ellipses beneath agents and food.
+func DrawBarriers(dst *ebiten.Image, th *Theme, cam Camera, barriers []engine.Barrier) {
+	if len(barriers) == 0 {
+		return
+	}
+	stone := color.RGBA{0x8E, 0x88, 0x7E, 0xFF}
+	capClr := color.RGBA{0xB8, 0xB0, 0xA4, 0xFF}
+	rimClr := color.RGBA{0x5A, 0x54, 0x4C, 0xFF}
+	if th != nil && th.Dark {
+		stone = color.RGBA{0x76, 0x72, 0x6C, 0xFF}
+		capClr = color.RGBA{0x9E, 0x98, 0x90, 0xFF}
+		rimClr = color.RGBA{0x3E, 0x3A, 0x34, 0xFF}
+	}
+	shadowClr := WithAlpha(color.RGBA{0x18, 0x16, 0x12, 0xFF}, 0x56)
+	if th != nil {
+		shadowClr = WithAlpha(th.Shadow, 0x60)
+	}
+	for _, b := range barriers {
+		sx, sy := cam.WorldToScreen(b.X, b.Y)
+		rx64, ry64 := cam.WorldCircleRadii(b.Radius)
+		rx := float32(math.Max(4, rx64))
+		ry := float32(math.Max(2.5, ry64))
+		lift := float32(clamp(float64(rx)*0.42, 3, 12))
+		FillEllipse(dst, float32(sx)+1.5, float32(sy)+3, rx*1.06, ry*1.06, shadowClr)
+		FillEllipse(dst, float32(sx), float32(sy), rx, ry, shade(stone, 0.78))
+		FillEllipse(dst, float32(sx), float32(sy)-lift, rx*0.94, ry*0.94, stone)
+		StrokeEllipse(dst, float32(sx), float32(sy)-lift, rx*0.94, ry*0.94, 1.2, rimClr)
+		FillEllipse(dst, float32(sx)-rx*0.18, float32(sy)-lift*1.15, rx*0.42, ry*0.38, WithAlpha(capClr, 0xC8))
+	}
+}
+
 // DrawOverlayLabels draws overlay text pills above agents so community and zone
 // callouts remain readable during dense activity.
 func DrawOverlayLabels(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, overlays []engine.Overlay) {

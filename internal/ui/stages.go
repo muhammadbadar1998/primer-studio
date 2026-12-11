@@ -203,6 +203,19 @@ func (a *App) drawStages(dst *ebiten.Image) {
 							a.toast("No valid targets in range", false)
 						}
 					}
+				case engine.ToolWall:
+					if s.scrubbed >= 0 || a.turbo != nil {
+						a.toast("Resume live before placing walls", true)
+					} else {
+						wx, wy := s.cam.ScreenToWorld(posX, posY)
+						if a.in.ShiftHeld {
+							if n := s.eng.EraseBarriersAt(wx, wy, a.toy.ToolRadius*0.75); n > 0 && a.sfx != nil {
+								a.sfx.Play(audio.SoundEat, a.speed, a.turbo != nil, s.scrubbed)
+							}
+						} else if _, ok := s.eng.AddBarrierAt(wx, wy, 16); ok && a.sfx != nil {
+							a.sfx.Play(audio.SoundEat, a.speed, a.turbo != nil, s.scrubbed)
+						}
+					}
 				}
 			}
 			if a.in.WheelY != 0 {
@@ -245,6 +258,18 @@ func (a *App) drawStages(dst *ebiten.Image) {
 						force = -force
 					}
 					s.eng.ApplyForceAt(wx, wy, a.toy.ToolRadius*1.6, force)
+				}
+			case engine.ToolWall:
+				a.dragMoved = true
+				if inBoard && s.scrubbed < 0 && a.turbo == nil {
+					wx, wy := s.cam.ScreenToWorld(posX, posY)
+					if a.in.ShiftHeld {
+						if n := s.eng.EraseBarriersAt(wx, wy, a.toy.ToolRadius*0.75); n > 0 && a.sfx != nil {
+							a.sfx.Play(audio.SoundEat, a.speed, a.turbo != nil, s.scrubbed)
+						}
+					} else if _, ok := s.eng.AddBarrierAt(wx, wy, 16); ok && a.sfx != nil {
+						a.sfx.Play(audio.SoundEat, a.speed, a.turbo != nil, s.scrubbed)
+					}
 				}
 			}
 			a.dragLastX = posX
@@ -290,6 +315,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 				s.zapFX.DrawScorches(stageDst, a.th, renderCam)
 				overlays = m.Overlays(w)
 				render.DrawOverlays(stageDst, a.th, a.tk.txt, renderCam, overlays)
+				render.DrawBarriers(stageDst, a.th, renderCam, w.Barriers)
 				if inBoard && a.tool != engine.ToolInspect && s.scrubbed < 0 && a.turbo == nil {
 					wx, wy := s.cam.ScreenToWorld(posX, posY)
 					render.DrawToolCursor(stageDst, a.th, renderCam, wx, wy, a.toy.ToolRadius, a.tool, a.in.ShiftHeld)
@@ -682,14 +708,15 @@ func (a *App) drawToolToolbar(dst *ebiten.Image, stage image.Rectangle, index in
 		w     int
 		wSm   int
 	}{
-		{engine.ToolInspect, "1 Inspect", "Inspect blobs & pan the board (1 or Esc).", 74, 64},
-		{engine.ToolDropFood, "2 Food", "Click or drag on the board to scatter food pellets (2).", 60, 52},
-		{engine.ToolSpawn, "3 Spawn", "Click on the board to spawn a module-appropriate entity (3).", 66, 58},
-		{engine.ToolZap, "4 Zap", "Strike with lightning, knockback & zap/quarantine (4).", 56, 48},
-		{engine.ToolHerd, "5 Herd", "Hold to attract blobs toward cursor; Shift+hold to repel (5).", 58, 50},
-		{engine.ToolSpecial, specLabel, specTip, 72, 62},
+		{engine.ToolInspect, "1 Inspect", "Inspect blobs & pan the board (1 or Esc).", 72, 62},
+		{engine.ToolDropFood, "2 Food", "Click or drag on the board to scatter food pellets (2).", 58, 50},
+		{engine.ToolSpawn, "3 Spawn", "Click on the board to spawn a module-appropriate entity (3).", 64, 56},
+		{engine.ToolZap, "4 Zap", "Strike with lightning, knockback & zap/quarantine (4).", 54, 46},
+		{engine.ToolHerd, "5 Herd", "Hold to attract blobs toward cursor; Shift+hold to repel (5).", 56, 48},
+		{engine.ToolSpecial, specLabel, specTip, 70, 60},
+		{engine.ToolWall, "7 Wall", "Click/drag to build stone walls; Shift+drag to erase (7).", 58, 50},
 	}
-	compact := stage.Dx() < 500
+	compact := stage.Dx() < 560
 	editW := 40
 	if compact {
 		editW = 36
@@ -777,7 +804,7 @@ func (a *App) drawStartCTA(dst *ebiten.Image, stage, toolbar image.Rectangle) im
 
 func (a *App) drawToySettingsPopover(dst *ebiten.Image, stage, toolbar image.Rectangle) image.Rectangle {
 	const w = 260
-	const h = 198
+	const h = 230
 	x := toolbar.Min.X + (toolbar.Dx()-w)/2
 	if x < stage.Min.X+8 {
 		x = stage.Min.X + 8
@@ -840,6 +867,22 @@ func (a *App) drawToySettingsPopover(dst *ebiten.Image, stage, toolbar image.Rec
 	ambRect := image.Rect(r.Min.X+172, cy, r.Max.X-8, cy+22)
 	if v, ch := a.tk.checkbox(dst, "toy-ambient", ambRect, "Ambient", a.toy.AmbientAudio); ch {
 		a.toy.AmbientAudio = v
+	}
+
+	wallCount := 0
+	if s := a.activeSide(); s != nil && s.eng != nil {
+		s.eng.View(func(w *engine.World, _ engine.Module) {
+			wallCount = len(w.Barriers)
+		})
+	}
+	clearRect := image.Rect(r.Min.X+10, cy+28, r.Max.X-10, cy+52)
+	clearLbl := fmt.Sprintf("Clear Walls (%d)", wallCount)
+	if a.tk.button(dst, "toy-clear-walls", clearRect, clearLbl, buttonNormal) {
+		if s := a.activeSide(); s != nil && s.eng != nil {
+			if n := s.eng.ClearBarriers(); n > 0 {
+				a.toast(fmt.Sprintf("Cleared %d wall posts", n), false)
+			}
+		}
 	}
 	return r
 }

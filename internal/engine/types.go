@@ -242,6 +242,13 @@ type FoodItem struct {
 	Resolved   bool
 }
 
+// Barrier is a solid circular stone post placed on the tabletop to block movement.
+type Barrier struct {
+	ID     int
+	X, Y   float64
+	Radius float64
+}
+
 // EventKind classifies a transient world event.
 type EventKind uint8
 
@@ -297,25 +304,27 @@ type Event struct {
 
 // World is the mutable simulation state shared by a module and the engine.
 type World struct {
-	Bounds      float64
-	TicksPerDay int
-	MaxAgents   int
-	Day         int
-	Tick        int
-	TickInDay   int
-	Agents      []Agent
-	Foods       []FoodItem
-	Events      []Event
-	RNG         *RNG
-	AgentGrid   *Grid
-	FoodGrid    *Grid
-	Index       map[int]int
-	FoodIndex   map[int]int
-	NextAgentID int
-	NextFoodID  int
-	NextEventID int
-	BornToday   int
-	DiedToday   int
+	Bounds        float64
+	TicksPerDay   int
+	MaxAgents     int
+	Day           int
+	Tick          int
+	TickInDay     int
+	Agents        []Agent
+	Foods         []FoodItem
+	Barriers      []Barrier
+	Events        []Event
+	RNG           *RNG
+	AgentGrid     *Grid
+	FoodGrid      *Grid
+	Index         map[int]int
+	FoodIndex     map[int]int
+	NextAgentID   int
+	NextFoodID    int
+	NextBarrierID int
+	NextEventID   int
+	BornToday     int
+	DiedToday     int
 }
 
 func NewWorld(bounds float64, ticksPerDay int, rng *RNG) *World {
@@ -520,6 +529,7 @@ func (w *World) Clone() *World {
 	out.MaxAgents = w.MaxAgents
 	out.Agents = append([]Agent(nil), w.Agents...)
 	out.Foods = append([]FoodItem(nil), w.Foods...)
+	out.Barriers = append([]Barrier(nil), w.Barriers...)
 	out.Events = append([]Event(nil), w.Events...)
 	out.Index = make(map[int]int, len(w.Index))
 	for k, v := range w.Index {
@@ -531,6 +541,7 @@ func (w *World) Clone() *World {
 	}
 	out.NextAgentID = w.NextAgentID
 	out.NextFoodID = w.NextFoodID
+	out.NextBarrierID = w.NextBarrierID
 	out.NextEventID = w.NextEventID
 	out.BornToday = w.BornToday
 	out.DiedToday = w.DiedToday
@@ -579,6 +590,13 @@ func (w *World) Signature() [32]byte {
 		writeF(f.X)
 		writeF(f.Y)
 		writeF(f.Amount)
+	}
+	for i := range w.Barriers {
+		b := &w.Barriers[i]
+		writeU64(uint64(b.ID))
+		writeF(b.X)
+		writeF(b.Y)
+		writeF(b.Radius)
 	}
 	var sum [32]byte
 	copy(sum[:], h.Sum(nil))
