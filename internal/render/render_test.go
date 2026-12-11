@@ -801,3 +801,10 @@ func TestDiegeticCueFlagsForSocietyAndHunger(t *testing.T) {
 		t.Fatalf("starving natural cues = (%d, %v), want (0, true)", pips, hungry)
 	}
 }
+
+func TestTextPixelSnap(t *testing.T) {
+	sx, sy := snapTextPos(12.37, 45.82)
+	if sx != 12 || sy != 46 {
+		t.Fatalf("snapTextPos(12.37, 45.82) = (%v, %v), want (12, 46)", sx, sy)
+	}
+}

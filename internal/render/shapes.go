@@ -13,12 +13,16 @@ const (
 	unitRRectRadius = 16
 	unitCircleSize  = 64
 	unitCircleRad   = 30.0
+	unitRingSize    = 128
+	unitRingRad     = 60.0
 )
 
 var (
-	unitRRectImg  *ebiten.Image
-	unitCircleImg *ebiten.Image
-	ellipseOp     ebiten.DrawImageOptions
+	unitRRectImg       *ebiten.Image
+	unitRRectStrokeImg *ebiten.Image
+	unitCircleImg      *ebiten.Image
+	unitRingImg        *ebiten.Image
+	ellipseOp          ebiten.DrawImageOptions
 )
 
 var nineSliceIndices = [54]uint16{
@@ -59,6 +63,36 @@ func ensureUnitRRect() *ebiten.Image {
 	return img
 }
 
+func ensureUnitRRectStroke() *ebiten.Image {
+	if unitRRectStrokeImg != nil {
+		return unitRRectStrokeImg
+	}
+	img := ebiten.NewImage(unitRRectSize, unitRRectSize)
+	const s = float32(unitRRectSize)
+	const r = float32(unitRRectRadius)
+	const inset = float32(0.9)
+	var p vector.Path
+	p.MoveTo(r, inset)
+	p.LineTo(s-r, inset)
+	p.QuadTo(s-inset, inset, s-inset, r)
+	p.LineTo(s-inset, s-r)
+	p.QuadTo(s-inset, s-inset, s-r, s-inset)
+	p.LineTo(r, s-inset)
+	p.QuadTo(inset, s-inset, inset, s-r)
+	p.LineTo(inset, r)
+	p.QuadTo(inset, inset, r, inset)
+	p.Close()
+	vector.StrokePath(img, &p, &vector.StrokeOptions{
+		Width:    1.4,
+		LineJoin: vector.LineJoinRound,
+	}, &vector.DrawPathOptions{
+		AntiAlias:  true,
+		ColorScale: colorScale(color.RGBA{0xFF, 0xFF, 0xFF, 0xFF}),
+	})
+	unitRRectStrokeImg = img
+	return img
+}
+
 func ensureUnitCircle() *ebiten.Image {
 	if unitCircleImg != nil {
 		return unitCircleImg
@@ -67,6 +101,17 @@ func ensureUnitCircle() *ebiten.Image {
 	const c = float32(unitCircleSize) / 2
 	vector.FillCircle(img, c, c, float32(unitCircleRad), color.RGBA{0xFF, 0xFF, 0xFF, 0xFF}, true)
 	unitCircleImg = img
+	return img
+}
+
+func ensureUnitRing() *ebiten.Image {
+	if unitRingImg != nil {
+		return unitRingImg
+	}
+	img := ebiten.NewImage(unitRingSize, unitRingSize)
+	const c = float32(unitRingSize) / 2
+	vector.StrokeCircle(img, c, c, float32(unitRingRad), 2.0, color.RGBA{0xFF, 0xFF, 0xFF, 0xFF}, true)
+	unitRingImg = img
 	return img
 }
 
@@ -128,10 +173,20 @@ func FillRoundRect(dst *ebiten.Image, x, y, w, h, radius float32, clr color.RGBA
 	})
 }
 
-// StrokeRoundRect strokes a rounded rectangle.
+// StrokeRoundRect strokes a rounded rectangle using a GPU-accelerated 9-slice
+// outline sprite for standard UI borders (falling back for sharp/thick strokes).
 func StrokeRoundRect(dst *ebiten.Image, x, y, w, h, radius, width float32, clr color.RGBA) {
-	if w <= 0 || h <= 0 {
+	if w <= 0 || h <= 0 || width <= 0 || clr.A == 0 {
 		return
+	}
+	if width <= 2.4 && radius >= 0.25 {
+		var verts [16]ebiten.Vertex
+		if buildNineSliceVertices(x, y, w, h, radius, clr, &verts) {
+			dst.DrawTriangles(verts[:], nineSliceIndices[:], ensureUnitRRectStroke(), &ebiten.DrawTrianglesOptions{
+				Filter: ebiten.FilterLinear,
+			})
+			return
+		}
 	}
 	r := radius
 	if r > w/2 {
@@ -214,9 +269,22 @@ func FillEllipse(dst *ebiten.Image, cx, cy, rx, ry float32, clr color.RGBA) {
 	dst.DrawImage(ensureUnitCircle(), &ellipseOp)
 }
 
-// StrokeEllipse strokes an axis-aligned ellipse outline.
+// StrokeEllipse strokes an axis-aligned ellipse outline using a cached ring sprite.
 func StrokeEllipse(dst *ebiten.Image, cx, cy, rx, ry, width float32, clr color.RGBA) {
-	if rx <= 0 || ry <= 0 {
+	if rx <= 0 || ry <= 0 || width <= 0 || clr.A == 0 {
+		return
+	}
+	if width <= 2.6 {
+		sx := float64(rx) / unitRingRad
+		sy := float64(ry) / unitRingRad
+		const half = float64(unitRingSize) / 2
+		ellipseOp.GeoM.Reset()
+		ellipseOp.ColorScale.Reset()
+		ellipseOp.Filter = ebiten.FilterLinear
+		ellipseOp.GeoM.Scale(sx, sy)
+		ellipseOp.GeoM.Translate(float64(cx)-half*sx, float64(cy)-half*sy)
+		ellipseOp.ColorScale.ScaleWithColor(clr)
+		dst.DrawImage(ensureUnitRing(), &ellipseOp)
 		return
 	}
 	var p vector.Path

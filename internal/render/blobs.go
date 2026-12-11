@@ -858,19 +858,17 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 			}
 			a.hasHappyEyes = true
 		} else {
-			for _, sign := range []float32{-1, 1} {
-				px := cx + sign*eyeDX + da.gazeX*maxShift
-				py := eyeY + da.gazeY*maxShift
-				a.op.GeoM.Reset()
-				a.op.ColorScale.Reset()
-				a.op.Filter = ebiten.FilterLinear
-				if da.visual.Alpha < 0.99 {
-					a.op.ColorScale.ScaleAlpha(da.visual.Alpha)
-				}
-				a.op.GeoM.Scale(scale, scale)
-				a.op.GeoM.Translate(float64(px)-spriteSize/2*scale, float64(py)-spriteSize/2*scale)
-				dst.DrawImage(a.spriteSubs[pupilSlot], &a.op)
+			px := cx + da.gazeX*maxShift
+			py := eyeY + da.gazeY*maxShift
+			a.op.GeoM.Reset()
+			a.op.ColorScale.Reset()
+			a.op.Filter = ebiten.FilterLinear
+			if da.visual.Alpha < 0.99 {
+				a.op.ColorScale.ScaleAlpha(da.visual.Alpha)
 			}
+			a.op.GeoM.Scale(scaleX, scaleY)
+			a.op.GeoM.Translate(float64(px)-spriteSize/2*scaleX, float64(py)-spriteSize/2*scaleY)
+			dst.DrawImage(a.spriteSubs[pupilSlot], &a.op)
 		}
 		switch da.expr {
 		case ExprAngry:
@@ -1086,10 +1084,14 @@ func drawPupilSprite(img *ebiten.Image, th *Theme, ox float32) {
 	cx := ox + spriteSize/2
 	cy := float32(spriteSize) / 2
 	eyeR := float32(spriteRadius) * 0.24
+	eyeDX := float32(spriteRadius) * 0.35
 	white := color.RGBA{0xFA, 0xFB, 0xFC, 0xFF}
 	pupil := th.Role(engine.RoleCharcoal)
-	vector.FillCircle(img, cx, cy, eyeR*0.52, pupil, true)
-	vector.FillCircle(img, cx-eyeR*0.20, cy-eyeR*0.20, eyeR*0.18, white, true)
+	for _, sign := range []float32{-1, 1} {
+		px := cx + sign*eyeDX
+		vector.FillCircle(img, px, cy, eyeR*0.52, pupil, true)
+		vector.FillCircle(img, px-eyeR*0.20, cy-eyeR*0.20, eyeR*0.18, white, true)
+	}
 }
 
 // drawRoleSilhouette adds a protruding shape behind the body so different

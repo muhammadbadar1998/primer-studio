@@ -151,8 +151,11 @@ func TestNewAppDefaults(t *testing.T) {
 	if a.seedText != "42" || a.playing || a.speed != 1 || a.analyticsOpen || a.analyticsTab != tabPopulation {
 		t.Fatalf("unexpected initial UI state: seed=%q playing=%v speed=%g analytics=%v tab=%q", a.seedText, a.playing, a.speed, a.analyticsOpen, a.analyticsTab)
 	}
-	if w, h := a.Layout(800, 600); w != 1100 || h != 700 {
-		t.Fatalf("Layout(800,600) = %dx%d, want 1100x700", w, h)
+	if w, h := a.Layout(500, 400); w != 760 || h != 520 {
+		t.Fatalf("Layout(500,400) = %dx%d, want 760x520", w, h)
+	}
+	if w, h := a.Layout(860, 860); w != 860 || h != 860 {
+		t.Fatalf("Layout(860,860) = %dx%d, want 860x860 (1:1 crisp)", w, h)
 	}
 	if a.provider == nil {
 		t.Fatalf("native provider failed: %s", a.providerErr)
