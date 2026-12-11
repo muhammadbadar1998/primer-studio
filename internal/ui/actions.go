@@ -55,7 +55,7 @@ func (a *App) loadPreset(p presets.Preset) {
 	a.active = 0
 	a.playing = false
 	a.welcomeDismissed = false
-	a.speed = 1
+	a.speed = defaultSpeed
 	a.analyticsTab = tabPopulation
 	a.inspectorOpen = false
 	a.modal = modalNone
@@ -639,7 +639,7 @@ func (a *App) applyShareToken(token string) bool {
 	a.active = 0
 	a.playing = false
 	a.welcomeDismissed = false
-	a.speed = 1
+	a.speed = defaultSpeed
 	a.analyticsTab = tabPopulation
 	a.inspectorOpen = false
 	a.seedText = strconv.FormatInt(p.Seed, 10)
@@ -675,7 +675,7 @@ func (a *App) applyScenario(sc storage.Scenario) error {
 	a.active = 0
 	a.playing = false
 	a.welcomeDismissed = false
-	a.speed = 1
+	a.speed = defaultSpeed
 	a.analyticsTab = tabPopulation
 	a.inspectorOpen = false
 	a.seedText = strconv.FormatInt(sc.Seed, 10)

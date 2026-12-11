@@ -464,7 +464,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 			} else {
 				calloutAnchor = s.matchupRect
 			}
-		} else if !a.cinema {
+		} else if !a.cinema && !showWelcome {
 			calloutAnchor = a.drawStoryBanner(dst, stageRect, hudRect, inspRect, s.spotlight, stats.banner)
 		}
 		s.challengeRect = a.drawChallengeHUD(dst, stageRect, calloutAnchor, s, stats.day)

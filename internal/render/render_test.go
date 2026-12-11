@@ -878,3 +878,63 @@ func TestWeatherFXRainTriggerOnDroughtRecovery(t *testing.T) {
 		t.Fatalf("rainTimer should expire to 0, got %v", fx.rainTimer)
 	}
 }
+
+func TestBobActiveSmoothAtHalfSpeed(t *testing.T) {
+	var arena Arena
+	for i := 0; i < 2; i++ {
+		if arena.advanceBobActive(0) {
+			t.Fatalf("paused Day-0 frame %d returned true, want false", i)
+		}
+	}
+
+	for i, delta := range []int{1, 0, 1, 0} {
+		if !arena.advanceBobActive(delta) {
+			t.Fatalf("0.5x step %d (delta=%d) returned false, want true", i, delta)
+		}
+	}
+
+	var quarter Arena
+	for i, delta := range []int{1, 0, 0, 0, 1} {
+		if !quarter.advanceBobActive(delta) {
+			t.Fatalf("0.25x step %d (delta=%d) returned false, want true", i, delta)
+		}
+	}
+
+	var settle Arena
+	if !settle.advanceBobActive(1) {
+		t.Fatal("active tick delta=1 returned false")
+	}
+	for idle := 1; idle <= 4; idle++ {
+		if !settle.advanceBobActive(0) {
+			t.Fatalf("idle grace frame %d returned false, want true", idle)
+		}
+	}
+	if settle.advanceBobActive(0) {
+		t.Fatal("5th consecutive idle frame returned true, want false")
+	}
+	if settle.advanceBobActive(0) {
+		t.Fatal("6th consecutive idle frame returned true, want false")
+	}
+
+	var jump Arena
+	if !jump.advanceBobActive(1) {
+		t.Fatal("active tick delta=1 returned false")
+	}
+	if jump.advanceBobActive(5) {
+		t.Fatal("fast-forward delta=5 returned true, want false")
+	}
+	if jump.advanceBobActive(0) {
+		t.Fatal("idle frame after delta=5 returned true, want false")
+	}
+
+	var rewind Arena
+	if !rewind.advanceBobActive(1) {
+		t.Fatal("active tick delta=1 returned false")
+	}
+	if rewind.advanceBobActive(-1) {
+		t.Fatal("backward delta=-1 returned true, want false")
+	}
+	if rewind.advanceBobActive(0) {
+		t.Fatal("idle frame after delta=-1 returned true, want false")
+	}
+}

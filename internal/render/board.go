@@ -197,7 +197,7 @@ func dioramaCoord(k int, salt uint32, bounds float64) (float64, float64) {
 func (b *Board) drawDioramaDetails(dst *ebiten.Image, cam Camera, bounds float64, tuftClr, pebbleClr color.RGBA) {
 	b.tuftPath.Reset()
 	blade := float32(clamp(5.0*cam.Zoom, 2.5, 8.5))
-	for k := 0; k < 28; k++ {
+	for k := 0; k < 16; k++ {
 		wx, wy := dioramaCoord(k, 0x13572468, bounds)
 		sx, sy := cam.WorldToScreen(wx, wy)
 		cx, cy := float32(sx), float32(sy)
@@ -212,7 +212,7 @@ func (b *Board) drawDioramaDetails(dst *ebiten.Image, cam Camera, bounds float64
 
 	b.pebblePath.Reset()
 	pr := float32(clamp(2.2*cam.Zoom, 1.1, 3.6))
-	for k := 0; k < 18; k++ {
+	for k := 0; k < 10; k++ {
 		wx, wy := dioramaCoord(k, 0x24681357, bounds)
 		sx, sy := cam.WorldToScreen(wx, wy)
 		appendCircle(&b.pebblePath, float32(sx), float32(sy), pr)

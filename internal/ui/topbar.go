@@ -197,7 +197,7 @@ func (a *App) drawTopBar(dst *ebiten.Image) {
 
 	speeds := []string{"½x", "1x", "2x", "5x", "20x"}
 	speedVals := []float64{0.5, 1, 2, 5, 20}
-	speedIdx := 1
+	speedIdx := 0
 	for i, v := range speedVals {
 		if v == a.speed {
 			speedIdx = i
