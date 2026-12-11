@@ -196,6 +196,7 @@ type App struct {
 	configs    []storage.Entry
 	configErr  string
 	seedText   string
+	medals     map[string]storage.MedalTier
 
 	toasts []toast
 
@@ -256,6 +257,7 @@ func NewApp() *App {
 		scatterX:          "speed",
 		scatterY:          "size",
 		configName:        "natural-run",
+		medals:            make(map[string]storage.MedalTier),
 		showSense:         true,
 		clickSide:         -1,
 		dragSide:          -1,
@@ -286,7 +288,13 @@ func NewApp() *App {
 	}
 	a.sides[0] = a.makeSide(eng, "A")
 	a.seedText = strconv.FormatInt(eng.Config().Seed, 10)
+	a.loadMedals()
 	a.refreshConfigs()
+	if tok := initialShareToken(); tok != "" {
+		if a.applyShareToken(tok) {
+			return a
+		}
+	}
 	if id := os.Getenv("PRIMER_PRESET"); id != "" {
 		for _, p := range presets.All() {
 			if p.ID == id {
@@ -484,6 +492,11 @@ func (a *App) Update() error {
 			if i == a.active {
 				if resolvedNow {
 					a.playing = false
+					var earned storage.MedalTier
+					if wonNow {
+						earned = ComputeChallengeMedal(s.challenge)
+						a.recordMedal(s.challenge.Rule.ID, earned)
+					}
 					title := "Challenge Failed"
 					if wonNow {
 						title = "Challenge Complete!"
@@ -495,6 +508,7 @@ func (a *App) Update() error {
 						Won:        wonNow,
 						Day:        dayNow,
 						Population: popNow,
+						Medal:      earned,
 						MVP:        mvpNow,
 					}
 					a.modal = modalSummary

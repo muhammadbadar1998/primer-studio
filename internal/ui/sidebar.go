@@ -9,6 +9,7 @@ import (
 	"github.com/muhammadbadar1998/primer-studio/internal/engine"
 	"github.com/muhammadbadar1998/primer-studio/internal/presets"
 	"github.com/muhammadbadar1998/primer-studio/internal/render"
+	"github.com/muhammadbadar1998/primer-studio/internal/storage"
 )
 
 type sidebarItem struct {
@@ -163,8 +164,19 @@ func (a *App) sidebarItems(s *side, x, width float64) []sidebarItem {
 		addSection("Challenges")
 		for _, ch := range BuiltinChallenges() {
 			c := ch
+			medal := a.medals[c.ID]
 			items = append(items, sidebarItem{height: 27, draw: func(dst *ebiten.Image, y float64) {
-				rect := image.Rect(int(x), int(y)+2, int(x+width), int(y)+26)
+				rowRight := int(x + width)
+				if medal != storage.MedalNone {
+					tagW := 48
+					tagRect := image.Rect(rowRight-tagW, int(y)+4, rowRight, int(y)+24)
+					mClr := medalColor(a.th, medal)
+					render.FillRoundRect(dst, float32(tagRect.Min.X), float32(tagRect.Min.Y), float32(tagRect.Dx()), float32(tagRect.Dy()), 5, render.WithAlpha(mClr, 0x26))
+					render.StrokeRoundRect(dst, float32(tagRect.Min.X), float32(tagRect.Min.Y), float32(tagRect.Dx()), float32(tagRect.Dy()), 5, 1, render.WithAlpha(mClr, 0xC8))
+					a.tk.txt.DrawCentered(dst, medal.String(), float64(tagRect.Min.X)+float64(tagRect.Dx())/2, float64(tagRect.Min.Y)+4, 9.5, mClr, true, false)
+					rowRight -= tagW + 4
+				}
+				rect := image.Rect(int(x), int(y)+2, rowRight, int(y)+26)
 				style := buttonNormal
 				if s.challenge.Active && s.challenge.Rule.ID == c.ID {
 					style = buttonAccent

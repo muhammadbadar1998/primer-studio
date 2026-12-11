@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"image"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -65,6 +66,16 @@ func (a *App) drawWelcomeBrief(dst *ebiten.Image, stage, toolbar image.Rectangle
 		title = "Primer Studio"
 	}
 	a.tk.txt.Draw(dst, title, float64(r.Min.X+14), float64(r.Min.Y+10), 14, a.th.Text, true, false)
+
+	totalChallenges := len(BuiltinChallenges())
+	earnedMedals := a.earnedMedalCount()
+	medalBadge := fmt.Sprintf("Medals %d/%d", earnedMedals, totalChallenges)
+	mbw, _ := a.tk.txt.Measure(medalBadge, 10, true, false)
+	mbClr := a.th.Muted
+	if earnedMedals > 0 {
+		mbClr = a.th.Role(engine.RoleYellow)
+	}
+	a.tk.txt.Draw(dst, medalBadge, float64(r.Max.X-34)-mbw, float64(r.Min.Y+12), 10, mbClr, true, false)
 
 	closeRect := image.Rect(r.Max.X-28, r.Min.Y+7, r.Max.X-8, r.Min.Y+27)
 	if a.tk.button(dst, "welcome-close", closeRect, "x", buttonGhost) {
