@@ -403,12 +403,28 @@ func (m *Society) ApplySpecial(w *engine.World, x, y, radius float64) (int, stri
 		spawned++
 	}
 	r2 := radius * radius
+	healed := 0
 	for i := range w.Agents {
 		a := &w.Agents[i]
-		if a.Alive && a.Kind == SocietyBuilder && inRadius(a.X, a.Y, x, y, r2) {
+		if !a.Alive || !inRadius(a.X, a.Y, x, y, r2) {
+			continue
+		}
+		if a.Kind == SocietyBuilder {
 			a.Surplus = math.Min(16, a.Surplus+1.5)
 			spawned++
 		}
+		if a.InfectionState == StateI {
+			a.InfectionState = StateR
+			a.RecoveredTick = w.Tick
+			a.InfectiousUntil = w.Tick + 20*max(1, w.TicksPerDay)
+			a.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogRecovered, Other: int32(a.ID)})
+			w.AddEvent(engine.EventRecovered, a.X, a.Y, 0, a.ID)
+			healed++
+			spawned++
+		}
+	}
+	if healed > 0 {
+		return spawned, "Rain & Healing"
 	}
 	return spawned, "Rain Blessing"
 }

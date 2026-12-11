@@ -143,6 +143,8 @@ func PresetRuleBanner(presetID string) string {
 		return "Open commons vs private plots: compare tragedy of the commons with stewarded granary buffers."
 	case "society-drought-granaries":
 		return "Drought & Granaries: Builders stock silos before Day-12 severe drought cuts grove regrowth."
+	case "society-living-civ":
+		return "Living Civilization: traits evolve as citizens build granaries before Day-10 drought and Day-16 plague."
 	default:
 		return ""
 	}

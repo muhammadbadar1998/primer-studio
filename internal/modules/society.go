@@ -47,6 +47,10 @@ var societySpecs = []engine.ParamSpec{
 	floatSpec("raider_share", "Initial raider share", "Presets", "Roles", 0.15, 0.0, 0.50, 0.05, engine.ApplyRestart),
 	boolSpec("role_switching", "Emergent role switching", "Rules", "Adaptation", true, engine.ApplyLive),
 	floatSpec("energy_burn", "Base energy burn", "Rules", "Metabolism", 0.08, 0.02, 0.25, 0.01, engine.ApplyLive),
+	boolSpec("evolve_traits", "Heritable trait evolution", "Mutations", "Evolution", false, engine.ApplyLive),
+	floatSpec("trait_mutation", "Trait mutation rate", "Mutations", "Evolution", 0.12, 0.0, 0.50, 0.02, engine.ApplyLive),
+	boolSpec("plague_enabled", "Contagious plague", "Interventions", "Plague", false, engine.ApplyLive),
+	floatSpec("plague_beta", "Plague transmission β", "Interventions", "Plague", 0.18, 0.02, 0.60, 0.02, engine.ApplyLive),
 	intSpec("max_agents", "Maximum agents", "Rules", "Limits", 1000, 10, 2000, engine.ApplyLive),
 }
 
@@ -227,19 +231,85 @@ func (m *Society) spawnFoodPellet(w *engine.World, plot int) {
 	})
 }
 
+func mutateSocietyTraits(mutRate float64, tick int) func(*engine.Agent, *engine.RNG) {
+	return func(c *engine.Agent, rng *engine.RNG) {
+		mutated := false
+		if rng.Float64() < mutRate {
+			c.Speed = clamp(c.Speed+rng.NormFloat64()*0.18, 0.65, 2.20)
+			mutated = true
+		}
+		if rng.Float64() < mutRate {
+			c.Size = clamp(c.Size+rng.NormFloat64()*0.14, 0.70, 1.65)
+			mutated = true
+		}
+		if rng.Float64() < mutRate {
+			c.Sense = clamp(c.Sense+rng.NormFloat64()*14, 65, 190)
+			mutated = true
+		}
+		if mutated {
+			c.PushLog(engine.LogEntry{Tick: int32(tick), Kind: engine.LogMutated, Other: int32(c.ID)})
+		}
+	}
+}
+
 func (m *Society) BeginDay(w *engine.World) {
 	p := m.params
+	var mutateFn func(*engine.Agent, *engine.RNG)
+	if engine.Bool(p, "evolve_traits", false) {
+		mutRate := clamp(engine.Float(p, "trait_mutation", 0.12), 0, 0.50)
+		mutateFn = mutateSocietyTraits(mutRate, w.Tick)
+	}
 	for _, parentID := range m.births {
 		idx, ok := w.Find(parentID)
 		if !ok || !w.Agents[idx].Alive {
 			continue
 		}
-		childIdx, spawned := SpawnOffspring(w, &w.Agents[idx], nil)
+		childIdx, spawned := SpawnOffspring(w, &w.Agents[idx], mutateFn)
 		if spawned {
 			w.Agents[childIdx].Wealth = 3
 		}
 	}
 	m.births = m.births[:0]
+
+	if engine.Bool(p, "plague_enabled", false) && w.Day > 0 {
+		infected, recovered := 0, 0
+		for i := range w.Agents {
+			a := &w.Agents[i]
+			if !a.Alive {
+				continue
+			}
+			if a.InfectionState == StateI {
+				infected++
+			} else if a.InfectionState == StateR {
+				recovered++
+			}
+		}
+		if infected == 0 && recovered == 0 {
+			dur := 4 * max(1, w.TicksPerDay)
+			seeded := 0
+			// Prefer settled village citizens (Foragers/Builders/Traders) before Raiders.
+			for pass := 0; pass < 2 && seeded < 2; pass++ {
+				for i := range w.Agents {
+					a := &w.Agents[i]
+					if !a.Alive || a.InfectionState != StateS {
+						continue
+					}
+					if pass == 0 && a.Kind == SocietyRaider {
+						continue
+					}
+					a.InfectionState = StateI
+					a.InfectedTick = w.Tick
+					a.InfectiousUntil = w.Tick + dur
+					a.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogInfected, Other: int32(a.ID)})
+					w.AddEvent(engine.EventInfected, a.X, a.Y, 1, a.ID)
+					seeded++
+					if seeded >= 2 {
+						break
+					}
+				}
+			}
+		}
+	}
 
 	PruneEmptyFood(w)
 	for i := range w.Agents {
@@ -264,7 +334,12 @@ func (m *Society) BeginDay(w *engine.World) {
 	effRate := regrowth * (1.0 - drought)
 	room := capK - current
 	if room > 0 && effRate > 0 {
-		raw := effRate*math.Max(float64(current), 6.0)*(1.0-float64(current)/float64(capK)) + (1.0-drought)*4.0
+		baseStock := math.Max(float64(current), math.Max(6.0, float64(capK)*0.22))
+		sprout := (1.0 - drought) * math.Max(4.0, float64(capK)*0.10)
+		if engine.Enum(p, "property_regime", "commons") == "private" {
+			effRate *= 1.25
+		}
+		raw := effRate*baseStock*(1.0-float64(current)/float64(capK)) + sprout
 		added := int(math.Round(raw))
 		if added < 1 && drought < 0.85 {
 			added = 1
@@ -363,6 +438,9 @@ func (m *Society) Step(w *engine.World) {
 	shelterCost := clamp(engine.Float(p, "shelter_cost", 4.0), 1, 20)
 	granaryCost := clamp(engine.Float(p, "granary_cost", 6.0), 1, 25)
 	capK := max(1, engine.Int(p, "carrying_capacity", 90))
+	evolveTraits := engine.Bool(p, "evolve_traits", false)
+	plagueOn := engine.Bool(p, "plague_enabled", false)
+	plagueBeta := clamp(engine.Float(p, "plague_beta", 0.18), 0, 0.9)
 	shelters, granaries := m.structureCounts()
 	alive := w.AliveCount()
 
@@ -382,6 +460,12 @@ func (m *Society) Step(w *engine.World) {
 			continue
 		}
 		burn := baseBurn
+		if evolveTraits {
+			burn *= 0.60 + 0.25*a.Speed*a.Speed + 0.15*a.Size*a.Size
+		}
+		if plagueOn && a.InfectionState == StateI {
+			burn *= 1.35
+		}
 		if m.inShelter(a.X, a.Y) {
 			burn *= 0.55
 		}
@@ -389,6 +473,20 @@ func (m *Society) Step(w *engine.World) {
 		if a.Energy <= 0 {
 			Kill(w, a, engine.EventDied)
 			continue
+		}
+
+		if a.InfectionState == StateI && w.Tick >= a.InfectiousUntil {
+			if a.Energy < 22 && w.RNG.Float64() < 0.25 {
+				Kill(w, a, engine.EventDied)
+				continue
+			}
+			a.InfectionState = StateR
+			a.RecoveredTick = w.Tick
+			a.InfectiousUntil = w.Tick + 20*max(1, w.TicksPerDay)
+			a.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogRecovered, Other: int32(a.ID)})
+			w.AddEvent(engine.EventRecovered, a.X, a.Y, 0, a.ID)
+		} else if a.InfectionState == StateR && a.InfectiousUntil > 0 && w.Tick >= a.InfectiousUntil {
+			a.InfectionState = StateS
 		}
 
 		switch a.Kind {
@@ -402,6 +500,52 @@ func (m *Society) Step(w *engine.World) {
 			m.stepRaider(w, a, regime, capK, &plotFood)
 		}
 		Bound(a, w)
+	}
+
+	if plagueOn && plagueBeta > 0 {
+		const plagueRadius = 34.0
+		const r2 = plagueRadius * plagueRadius
+		perTick := 1 - math.Pow(1-plagueBeta, 8.0/float64(max(1, w.TicksPerDay)))
+		dur := 4 * max(1, w.TicksPerDay)
+		for i := range w.Agents {
+			a := &w.Agents[i]
+			if !a.Alive || a.InfectionState != StateI {
+				continue
+			}
+			candidates := w.AgentGrid.QueryCircle(a.X, a.Y, plagueRadius, nil)
+			for _, id := range candidates {
+				j, ok := w.Find(id)
+				if !ok || j == i {
+					continue
+				}
+				b := &w.Agents[j]
+				if !b.Alive || b.InfectionState != StateS || dist2(a.X, a.Y, b.X, b.Y) > r2 {
+					continue
+				}
+				prob := perTick
+				if m.inShelter(b.X, b.Y) {
+					prob *= 0.5
+				}
+				if w.RNG.Float64() < prob {
+					b.InfectionState = StateI
+					b.InfectedTick = w.Tick
+					b.InfectiousUntil = w.Tick + dur
+					b.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogInfected, Other: int32(b.ID)})
+					w.AddRichEvent(engine.Event{
+						Kind:     engine.EventInfected,
+						Outcome:  engine.OutcomeInfect,
+						X:        a.X,
+						Y:        a.Y,
+						X2:       b.X,
+						Y2:       b.Y,
+						HasLink:  true,
+						Value:    1,
+						TargetID: b.ID,
+						Role:     engine.RoleAlert,
+					})
+				}
+			}
+		}
 	}
 }
 
@@ -925,12 +1069,20 @@ func (m *Society) Telemetry(w *engine.World) engine.Telemetry {
 	drought := clamp(engine.Float(m.params, "drought_severity", 0), 0, 0.95)
 	gini := m.computeGini(w)
 
-	var wealths, energies []float64
+	var wealths, energies, speeds, sizes []float64
+	infected, recovered := 0, 0
 	for i := range w.Agents {
 		a := &w.Agents[i]
 		if a.Alive {
 			wealths = append(wealths, a.Wealth)
 			energies = append(energies, a.Energy)
+			speeds = append(speeds, a.Speed)
+			sizes = append(sizes, a.Size)
+			if a.InfectionState == StateI {
+				infected++
+			} else if a.InfectionState == StateR {
+				recovered++
+			}
 		}
 	}
 
@@ -965,6 +1117,15 @@ func (m *Society) Telemetry(w *engine.World) engine.Telemetry {
 	t.AddMetric("drought", "Drought", drought)
 	t.AddTrait("wealth", "Mean wealth", Mean(wealths))
 	t.AddTrait("energy", "Mean energy", Mean(energies))
+	if engine.Bool(m.params, "evolve_traits", false) {
+		t.AddTrait("speed", "Mean speed", Mean(speeds))
+		t.AddTrait("size", "Mean size", Mean(sizes))
+		t.Histograms = append(t.Histograms, Histogram("speed", "Speed", speeds, 10))
+	}
+	if engine.Bool(m.params, "plague_enabled", false) || infected > 0 || recovered > 0 {
+		t.AddMetric("infected", "Infected", float64(infected))
+		t.AddMetric("recovered", "Recovered", float64(recovered))
+	}
 	t.Histograms = append(t.Histograms, Histogram("wealth", "Wealth", wealths, 10))
 	return t
 }
@@ -1000,17 +1161,27 @@ func societyRoleName(kind int) string {
 
 func (m *Society) DescribeAgent(_ *engine.World, a *engine.Agent) engine.AgentInfo {
 	plotLabel := fmt.Sprintf("Plot %c", 'A'+((a.Community%3)+3)%3)
+	fields := []engine.InfoField{
+		{Label: "Role", Value: societyRoleName(a.Kind)},
+		{Label: "Home", Value: plotLabel},
+		{Label: "Food today", Value: fmt.Sprintf("%.2f", a.Food)},
+		{Label: "Energy", Value: fmt.Sprintf("%.1f", a.Energy)},
+		{Label: "Materials", Value: fmt.Sprintf("%.1f", a.Surplus)},
+		{Label: "Coins", Value: fmt.Sprintf("%.1f", a.Wealth)},
+		{Label: "Age / Kids", Value: fmt.Sprintf("%dd · %d", a.AgeDays, a.Offspring)},
+	}
+	if engine.Bool(m.params, "evolve_traits", false) {
+		fields = append(fields, engine.InfoField{Label: "Speed / Size", Value: fmt.Sprintf("%.2f · %.2f", a.Speed, a.Size)})
+	}
+	switch a.InfectionState {
+	case StateI:
+		fields = append(fields, engine.InfoField{Label: "Health", Value: "Infected"})
+	case StateR:
+		fields = append(fields, engine.InfoField{Label: "Health", Value: "Recovered"})
+	}
 	info := engine.AgentInfo{
-		Title: fmt.Sprintf("%s #%d", societyRoleName(a.Kind), a.ID),
-		Fields: []engine.InfoField{
-			{Label: "Role", Value: societyRoleName(a.Kind)},
-			{Label: "Home", Value: plotLabel},
-			{Label: "Food today", Value: fmt.Sprintf("%.2f", a.Food)},
-			{Label: "Energy", Value: fmt.Sprintf("%.1f", a.Energy)},
-			{Label: "Materials", Value: fmt.Sprintf("%.1f", a.Surplus)},
-			{Label: "Coins", Value: fmt.Sprintf("%.1f", a.Wealth)},
-			{Label: "Age / Kids", Value: fmt.Sprintf("%dd · %d", a.AgeDays, a.Offspring)},
-		},
+		Title:  fmt.Sprintf("%s #%d", societyRoleName(a.Kind), a.ID),
+		Fields: fields,
 	}
 	for i := 0; i < a.LogCount; i++ {
 		e := a.Log[i]
@@ -1020,16 +1191,22 @@ func (m *Society) DescribeAgent(_ *engine.World, a *engine.Agent) engine.AgentIn
 }
 
 func (m *Society) Visual(_ *engine.World, a *engine.Agent) engine.AgentVisual {
+	v := engine.AgentVisual{Role: engine.RoleTertiary, Accessory: engine.AccessoryNone, Label: "Forager", Alpha: 1}
 	switch a.Kind {
 	case SocietyBuilder:
-		return engine.AgentVisual{Role: engine.RolePrimary, Accessory: engine.AccessoryCrest, Label: "Builder", Alpha: 1}
+		v = engine.AgentVisual{Role: engine.RolePrimary, Accessory: engine.AccessoryCrest, Label: "Builder", Alpha: 1}
 	case SocietyTrader:
-		return engine.AgentVisual{Role: engine.RoleYellow, Accessory: engine.AccessoryCrown, Label: "Trader", Alpha: 1}
+		v = engine.AgentVisual{Role: engine.RoleYellow, Accessory: engine.AccessoryCrown, Label: "Trader", Alpha: 1}
 	case SocietyRaider:
-		return engine.AgentVisual{Role: engine.RoleAlert, Accessory: engine.AccessoryHorns, Label: "Raider", Alpha: 1}
-	default:
-		return engine.AgentVisual{Role: engine.RoleTertiary, Accessory: engine.AccessoryNone, Label: "Forager", Alpha: 1}
+		v = engine.AgentVisual{Role: engine.RoleAlert, Accessory: engine.AccessoryHorns, Label: "Raider", Alpha: 1}
 	}
+	switch a.InfectionState {
+	case StateI:
+		v.Ring = engine.RingInfected
+	case StateR:
+		v.Ring = engine.RingRecovered
+	}
+	return v
 }
 
 func (m *Society) Overlays(w *engine.World) []engine.Overlay {
@@ -1096,16 +1273,25 @@ func (m *Society) Story(w *engine.World) engine.StageStory {
 	regime := engine.Enum(m.params, "property_regime", "commons")
 	foodCount := len(w.Foods)
 	pop := foragers + builders + traders + raiders
+	infected := 0
+	for i := range w.Agents {
+		if w.Agents[i].Alive && w.Agents[i].InfectionState == StateI {
+			infected++
+		}
+	}
 
 	phase := "Open Commons"
 	if regime == "private" {
 		phase = "Private Plots"
 	}
-	if drought >= 0.6 {
+	switch {
+	case infected >= 3:
+		phase = "Plague Outbreak"
+	case drought >= 0.6:
 		phase = "Severe Drought"
-	} else if foodCount < max(4, pop/4) && granaryFood < 3 {
+	case foodCount < max(4, pop/4) && granaryFood < 3:
 		phase = "Famine Risk"
-	} else if granaryFood >= 15 && shelters >= 2 {
+	case granaryFood >= 15 && shelters >= 2:
 		phase = "Resilient Village"
 	}
 
@@ -1119,6 +1305,9 @@ func (m *Society) Story(w *engine.World) engine.StageStory {
 	}
 	summary := fmt.Sprintf("Food %d · Granary %.0f · %s · %s · Coins %.0f",
 		foodCount, granaryFood, shelterWord, granaryWord, m.treasury)
+	if engine.Bool(m.params, "plague_enabled", false) || infected > 0 {
+		summary += fmt.Sprintf(" · Infected %d", infected)
+	}
 
 	return engine.StageStory{
 		Phase:   phase,
