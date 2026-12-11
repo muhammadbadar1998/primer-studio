@@ -165,6 +165,14 @@ func DrawToolCursor(dst *ebiten.Image, th *Theme, cam Camera, wx, wy, radius flo
 	case engine.ToolSpecial:
 		r = radius * 1.25
 		clr = th.Role(engine.RoleSky)
+	case engine.ToolWall:
+		r = 16
+		if repel {
+			r = radius * 0.75
+			clr = th.Role(engine.RoleAlert)
+		} else {
+			clr = th.Role(engine.RoleNeutral)
+		}
 	default:
 		return
 	}
@@ -189,5 +197,11 @@ func DrawToolCursor(dst *ebiten.Image, th *Theme, cam Camera, wx, wy, radius flo
 	case engine.ToolSpecial:
 		StrokeEllipse(dst, cx, cy, float32(rx*0.65), float32(ry*0.65), 1.4, WithAlpha(th.Role(engine.RoleYellow), 0xE0))
 		vector.FillCircle(dst, cx, cy, 3.0, th.Role(engine.RoleYellow), true)
+	case engine.ToolWall:
+		if repel {
+			drawCrossMark(dst, cx, cy, 4.5, 1.8, clr)
+		} else {
+			vector.FillRect(dst, cx-3.5, cy-3.5, 7, 7, clr, true)
+		}
 	}
 }

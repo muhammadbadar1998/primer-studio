@@ -12,6 +12,7 @@ const (
 	ToolZap
 	ToolHerd
 	ToolSpecial
+	ToolWall
 )
 
 func (t GodTool) String() string {
@@ -26,6 +27,8 @@ func (t GodTool) String() string {
 		return "Herd"
 	case ToolSpecial:
 		return "Special"
+	case ToolWall:
+		return "Wall"
 	default:
 		return "Inspect"
 	}
@@ -405,4 +408,76 @@ func (e *Engine) ApplySpecialAt(x, y, radius float64) (affected int, label strin
 		w.RebuildGrids()
 	}
 	return affected, label
+}
+
+// AddBarrierAt places a circular stone barrier post under the write lock,
+// rejecting dense overlap and enforcing a 220-post cap.
+func (e *Engine) AddBarrierAt(x, y, radius float64) (int, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	w := e.world
+	if w == nil || len(w.Barriers) >= 220 {
+		return 0, false
+	}
+	if radius <= 0 {
+		radius = 16
+	} else if radius < 10 {
+		radius = 10
+	} else if radius > 28 {
+		radius = 28
+	}
+	bx := clampCoord(x, radius+4, w.Bounds)
+	by := clampCoord(y, radius+4, w.Bounds)
+	minGap2 := (radius * 0.85) * (radius * 0.85)
+	for i := range w.Barriers {
+		dx := w.Barriers[i].X - bx
+		dy := w.Barriers[i].Y - by
+		if dx*dx+dy*dy < minGap2 {
+			return 0, false
+		}
+	}
+	w.NextBarrierID++
+	b := Barrier{ID: w.NextBarrierID, X: bx, Y: by, Radius: radius}
+	w.Barriers = append(w.Barriers, b)
+	return b.ID, true
+}
+
+// EraseBarriersAt removes any barrier overlapping (x, y, radius) in slice order.
+func (e *Engine) EraseBarriersAt(x, y, radius float64) int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	w := e.world
+	if w == nil || len(w.Barriers) == 0 {
+		return 0
+	}
+	if radius < 8 {
+		radius = 8
+	}
+	dst := w.Barriers[:0]
+	removed := 0
+	for _, b := range w.Barriers {
+		reach := radius + b.Radius
+		dx := b.X - x
+		dy := b.Y - y
+		if dx*dx+dy*dy <= reach*reach {
+			removed++
+			continue
+		}
+		dst = append(dst, b)
+	}
+	w.Barriers = dst
+	return removed
+}
+
+// ClearBarriers removes all user-placed stone barriers from the world.
+func (e *Engine) ClearBarriers() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	w := e.world
+	if w == nil || len(w.Barriers) == 0 {
+		return 0
+	}
+	n := len(w.Barriers)
+	w.Barriers = w.Barriers[:0]
+	return n
 }

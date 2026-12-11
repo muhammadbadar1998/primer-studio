@@ -3,6 +3,7 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"math"
 	"sync"
 )
 
@@ -103,6 +104,9 @@ func (e *Engine) stepTickLocked() {
 	}
 	w := e.world
 	e.module.Step(w)
+	if len(w.Barriers) > 0 {
+		enforceBarriers(w)
+	}
 	w.Tick++
 	w.TickInDay++
 	w.AdvanceEvents()
@@ -461,4 +465,39 @@ func (e *Engine) LastDaySummary() (DaySummary, bool) {
 		out.NewbornIDs = append([]int(nil), out.NewbornIDs...)
 	}
 	return out, true
+}
+
+func enforceBarriers(w *World) {
+	if w == nil || len(w.Barriers) == 0 {
+		return
+	}
+	for i := range w.Agents {
+		ag := &w.Agents[i]
+		if !ag.Alive {
+			continue
+		}
+		agentPad := 7.0 + ag.Size*3.0
+		for j := range w.Barriers {
+			b := &w.Barriers[j]
+			dx := ag.X - b.X
+			dy := ag.Y - b.Y
+			minDist := b.Radius + agentPad
+			d2 := dx*dx + dy*dy
+			if d2 >= minDist*minDist {
+				continue
+			}
+			d := math.Sqrt(d2)
+			nx, ny := 1.0, 0.0
+			if d > 1e-4 {
+				nx, ny = dx/d, dy/d
+			}
+			ag.X = clampCoord(b.X+nx*minDist, 4, w.Bounds)
+			ag.Y = clampCoord(b.Y+ny*minDist, 4, w.Bounds)
+			dot := ag.VX*nx + ag.VY*ny
+			if dot < 0 {
+				ag.VX -= 1.5 * dot * nx
+				ag.VY -= 1.5 * dot * ny
+			}
+		}
+	}
 }

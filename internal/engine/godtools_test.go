@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"math"
 	"sync"
 	"testing"
 )
@@ -204,5 +205,55 @@ func TestGodToolFoodBrushHerdAndZapKnockback(t *testing.T) {
 	})
 	if xPostZap <= xPreZap {
 		t.Fatalf("zap knockback did not push bystander outward: %.2f -> %.2f", xPreZap, xPostZap)
+	}
+}
+
+func TestBarrierPlacementPhysicsEraseAndClone(t *testing.T) {
+	e, err := NewEngine(Config{Seed: 55, Bounds: 600, MaxAgents: 50, TicksPerDay: 120}, &godToolTestModule{id: ModuleNatural})
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+
+	bID, ok := e.AddBarrierAt(300, 300, 18)
+	if !ok || bID <= 0 {
+		t.Fatalf("AddBarrierAt failed: (%d, %v)", bID, ok)
+	}
+	// Overlapping post within 0.85*radius is rejected cleanly.
+	if _, dup := e.AddBarrierAt(304, 302, 18); dup {
+		t.Fatal("duplicate overlapping barrier should be rejected")
+	}
+
+	// Place an agent inside the barrier moving left (-VX): StepTick must push it out and bounce VX.
+	agID, _, spawned := e.SpawnAt(296, 300, 0)
+	if !spawned {
+		t.Fatal("SpawnAt failed")
+	}
+	e.View(func(w *World, _ Module) {
+		idx, _ := w.Find(agID)
+		w.Agents[idx].VX = -2.0
+		w.Agents[idx].Size = 1.0
+	})
+	e.StepTick()
+	e.View(func(w *World, _ Module) {
+		idx, _ := w.Find(agID)
+		ag := &w.Agents[idx]
+		d := math.Hypot(ag.X-300, ag.Y-300)
+		wantMin := 18.0 + 7.0 + ag.Size*3.0 - 1e-4
+		if d < wantMin {
+			t.Fatalf("agent stayed inside barrier after StepTick: dist=%.2f < want %.2f", d, wantMin)
+		}
+		cloned := w.Clone()
+		if len(cloned.Barriers) != 1 || cloned.Barriers[0].ID != bID {
+			t.Fatalf("World.Clone did not preserve barriers: %+v", cloned.Barriers)
+		}
+	})
+
+	if removed := e.EraseBarriersAt(305, 300, 12); removed != 1 {
+		t.Fatalf("EraseBarriersAt removed %d, want 1", removed)
+	}
+	e.AddBarrierAt(150, 150, 16)
+	e.AddBarrierAt(220, 220, 16)
+	if cleared := e.ClearBarriers(); cleared != 2 {
+		t.Fatalf("ClearBarriers = %d, want 2", cleared)
 	}
 }
