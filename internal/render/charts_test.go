@@ -38,6 +38,20 @@ func TestAxisTicksAreNiceAndBounded(t *testing.T) {
 	}
 }
 
+func TestAxisTicksIntWholeNumbersOnEarlyDays(t *testing.T) {
+	for _, maxDay := range []float64{1, 2, 3, 25} {
+		ticks := axisTicksInt(0, maxDay, 5)
+		if len(ticks) < 2 {
+			t.Fatalf("axisTicksInt(0, %v) returned %v, want >=2 ticks", maxDay, ticks)
+		}
+		for _, v := range ticks {
+			if math.Abs(v-math.Round(v)) > 1e-9 {
+				t.Fatalf("axisTicksInt(0, %v) produced fractional tick %v: %v", maxDay, v, ticks)
+			}
+		}
+	}
+}
+
 func TestAxisLabelRoundsWideRanges(t *testing.T) {
 	if got := axisLabel(2.25, 9); got != "2" {
 		t.Fatalf("axisLabel(2.25, 9) = %q, want 2", got)

@@ -197,13 +197,24 @@ func TestSocietyStorytellerAndDescribeAgent(t *testing.T) {
 	for _, o := range overlays {
 		if o.Kind == engine.OverlayShelter {
 			hasShelter = true
+			if o.Label != "" {
+				t.Fatalf("expected empty Shelter overlay label for clean diorama, got %q", o.Label)
+			}
 		}
 		if o.Kind == engine.OverlayGranary {
 			hasGranary = true
+			if o.Label != "8/25" {
+				t.Fatalf("starter Granary overlay label = %q, want 8/25", o.Label)
+			}
 		}
 	}
 	if !hasShelter || !hasGranary {
 		t.Fatalf("expected starter Shelter and Granary overlays: shelter=%v granary=%v", hasShelter, hasGranary)
+	}
+
+	story := m.Story(w)
+	if !strings.Contains(story.Summary, "1 shelter") || !strings.Contains(story.Summary, "1 granary") || strings.Contains(story.Summary, "Treasury") {
+		t.Fatalf("unexpected Story summary pluralization/conciseness: %q", story.Summary)
 	}
 
 	tel := m.Telemetry(w)

@@ -57,7 +57,7 @@ func DrawFrame(dst *ebiten.Image, th *Theme, txt *Text, p Plot, title, xLabel, y
 		txt.Draw(dst, xLabel, p.X+(p.W-lw)/2, chartXLabelY(p), 10, th.Muted, false, false)
 	}
 	if yLabel != "" {
-		txt.Draw(dst, yLabel, p.X, p.Y-12, 10, th.Muted, false, false)
+		txt.Draw(dst, yLabel, p.X+6, p.Y-16, 10, th.Muted, false, false)
 	}
 	grid := WithAlpha(th.Grid, 0xC0)
 	vector.StrokeLine(dst, float32(p.X), float32(p.Y+p.H), float32(p.X+p.W), float32(p.Y+p.H), 1, th.Border, true)
@@ -72,7 +72,11 @@ func DrawFrame(dst *ebiten.Image, th *Theme, txt *Text, p Plot, title, xLabel, y
 		yTarget = 6
 	}
 	var gridPath vector.Path
-	for _, xv := range axisTicks(minX, maxX, xTarget) {
+	xTicks := axisTicks(minX, maxX, xTarget)
+	if xLabel == "Day" {
+		xTicks = axisTicksInt(minX, maxX, xTarget)
+	}
+	for _, xv := range xTicks {
 		x := p.XOf(xv, minX, maxX)
 		gridPath.MoveTo(float32(x), float32(p.Y))
 		gridPath.LineTo(float32(x), float32(p.Y+p.H))
@@ -131,6 +135,43 @@ func axisTicks(minV, maxV float64, target int) []float64 {
 	}
 	if len(ticks) < 2 {
 		ticks = []float64{minV, maxV}
+	}
+	return ticks
+}
+
+func axisTicksInt(minV, maxV float64, target int) []float64 {
+	start := math.Ceil(minV - 1e-9)
+	end := math.Floor(maxV + 1e-9)
+	if end <= start {
+		return []float64{start}
+	}
+	if target < 2 {
+		target = 2
+	}
+	span := end - start
+	step := math.Max(1, math.Ceil(span/float64(target)))
+	// Snap integer steps >= 2 to nice round integers when span is larger.
+	if step > 1 {
+		mag := math.Pow(10, math.Floor(math.Log10(step)))
+		norm := step / mag
+		switch {
+		case norm <= 1.5:
+			step = math.Max(1, mag)
+		case norm <= 2:
+			step = 2 * mag
+		case norm <= 5:
+			step = 5 * mag
+		default:
+			step = 10 * mag
+		}
+	}
+	first := math.Ceil(start/step) * step
+	ticks := make([]float64, 0, 8)
+	for v := first; v <= end+1e-9; v += step {
+		ticks = append(ticks, v)
+	}
+	if len(ticks) == 0 {
+		ticks = []float64{start, end}
 	}
 	return ticks
 }

@@ -458,16 +458,31 @@ func (a *App) drawPickWinnerChips(dst *ebiten.Image, stage, anchor image.Rectang
 	}
 	const prompt = "Pick winner:"
 	pw, _ := a.tk.txt.Measure(prompt, 10, true, false)
-	btnW := 66
-	if len(factions) >= 3 {
-		btnW = 58
-	}
+	btnWs := make([]int, len(factions))
 	const gap = 4
 	const pad = 6
-	totalW := int(math.Ceil(pw)) + pad*2 + len(factions)*(btnW+gap) + 4
+	totalBtns := 0
+	for i, f := range factions {
+		lw, _ := a.tk.txt.Measure(f.Label, 10, true, false)
+		w := max(52, int(math.Ceil(lw))+14)
+		btnWs[i] = w
+		totalBtns += w + gap
+	}
+	totalW := int(math.Ceil(pw)) + pad*2 + totalBtns + 4
 	maxW := stage.Dx() - 24
 	if totalW > maxW {
-		return image.Rectangle{}
+		// Fit split/narrow stages cleanly by shrinking proportionally before dropping.
+		availBtns := maxW - (int(math.Ceil(pw)) + pad*2 + 4 + len(factions)*gap)
+		if availBtns < len(factions)*40 {
+			return image.Rectangle{}
+		}
+		scale := float64(availBtns) / float64(max(1, totalBtns-len(factions)*gap))
+		totalBtns = 0
+		for i := range btnWs {
+			btnWs[i] = max(40, int(math.Floor(float64(btnWs[i])*scale)))
+			totalBtns += btnWs[i] + gap
+		}
+		totalW = int(math.Ceil(pw)) + pad*2 + totalBtns + 4
 	}
 	x := anchor.Min.X + (anchor.Dx()-totalW)/2
 	if x < stage.Min.X+12 {
@@ -481,8 +496,9 @@ func (a *App) drawPickWinnerChips(dst *ebiten.Image, stage, anchor image.Rectang
 
 	bx := r.Min.X + pad + int(math.Ceil(pw)) + 6
 	for fi, f := range factions {
-		br := image.Rect(bx, r.Min.Y+3, bx+btnW, r.Min.Y+23)
-		label := a.tk.txt.Truncate(f.Label, float64(btnW-8), 10, true, false)
+		bw := btnWs[fi]
+		br := image.Rect(bx, r.Min.Y+3, bx+bw, r.Min.Y+23)
+		label := a.tk.txt.Truncate(f.Label, float64(bw-8), 10, true, false)
 		if a.tk.button(dst, fmt.Sprintf("bet-%d-%d", index, fi), br, label, buttonGhost) {
 			s.bet = WinnerBet{PickedKey: f.Key, PickedLabel: f.Label, PickedRole: f.Role}
 			if a.sfx != nil {
@@ -492,7 +508,7 @@ func (a *App) drawPickWinnerChips(dst *ebiten.Image, stage, anchor image.Rectang
 		if a.tk.hover(br) {
 			a.tk.noteTooltip("Predict " + f.Label + " will win this run (resolves on victory, extinction, or Day 30).")
 		}
-		bx += btnW + gap
+		bx += bw + gap
 	}
 	return r
 }

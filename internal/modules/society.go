@@ -651,11 +651,19 @@ func (m *Society) stepTrader(w *engine.World, a *engine.Agent, regime string, ca
 		}
 	}
 
-	// Patrol near central plaza.
-	ang := float64(w.Tick)*0.025 + float64(a.ID)*0.9
-	tx := m.plaza[0] + math.Cos(ang)*46
-	ty := m.plaza[1] + math.Sin(ang)*46
-	Steer(a, tx, ty, a.Speed*1.25)
+	// Patrol trade routes between central plaza and village plots.
+	if (w.Tick/90+a.ID)%2 == 0 {
+		plot := m.plotCenters[(a.Community+w.Day+w.Tick/120)%3]
+		ang := float64(w.Tick)*0.02 + float64(a.ID)*0.7
+		tx := clamp(plot[0]+math.Cos(ang)*32, 40, w.Bounds-40)
+		ty := clamp(plot[1]+math.Sin(ang)*32, 40, w.Bounds-40)
+		Steer(a, tx, ty, a.Speed*1.3)
+	} else {
+		ang := float64(w.Tick)*0.025 + float64(a.ID)*0.9
+		tx := m.plaza[0] + math.Cos(ang)*58
+		ty := m.plaza[1] + math.Sin(ang)*58
+		Steer(a, tx, ty, a.Speed*1.25)
+	}
 }
 
 func (m *Society) stepRaider(w *engine.World, a *engine.Agent, regime string, capK int, plotFood *[3]int) {
@@ -1066,7 +1074,6 @@ func (m *Society) Overlays(w *engine.World) []engine.Overlay {
 				X:     st.X,
 				Y:     st.Y,
 				Color: engine.RolePrimary,
-				Label: "Shelter",
 			})
 		} else {
 			out = append(out, engine.Overlay{
@@ -1076,7 +1083,7 @@ func (m *Society) Overlays(w *engine.World) []engine.Overlay {
 				Radius: st.StoredFood,
 				X2:     st.Capacity,
 				Color:  engine.RoleYellow,
-				Label:  fmt.Sprintf("Granary %.0f/%.0f", st.StoredFood, st.Capacity),
+				Label:  fmt.Sprintf("%.0f/%.0f", st.StoredFood, st.Capacity),
 			})
 		}
 	}
@@ -1102,8 +1109,16 @@ func (m *Society) Story(w *engine.World) engine.StageStory {
 		phase = "Resilient Village"
 	}
 
-	summary := fmt.Sprintf("Food %d · Granary %.0f · %d shelters · %d granaries · Treasury %.0f",
-		foodCount, granaryFood, shelters, granaries, m.treasury)
+	shelterWord := fmt.Sprintf("%d shelters", shelters)
+	if shelters == 1 {
+		shelterWord = "1 shelter"
+	}
+	granaryWord := fmt.Sprintf("%d granaries", granaries)
+	if granaries == 1 {
+		granaryWord = "1 granary"
+	}
+	summary := fmt.Sprintf("Food %d · Granary %.0f · %s · %s · Coins %.0f",
+		foodCount, granaryFood, shelterWord, granaryWord, m.treasury)
 
 	return engine.StageStory{
 		Phase:   phase,

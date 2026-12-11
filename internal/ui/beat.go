@@ -162,7 +162,7 @@ func (b *dayBeat) observeDay(eng *engine.Engine, speed float64, enabled bool) bo
 }
 
 func (a *App) drawDayRibbon(dst *ebiten.Image, stage image.Rectangle, s *side, modID engine.ModuleID) {
-	if !AccountingBeatEnabled(a.speed, a.turbo != nil, s.scrubbed) {
+	if a.toyMenuOpen || !AccountingBeatEnabled(a.speed, a.turbo != nil, s.scrubbed) {
 		return
 	}
 	alpha, ok := s.beat.ribbonAlpha()
