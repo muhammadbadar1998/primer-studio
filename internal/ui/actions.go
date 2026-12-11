@@ -62,6 +62,28 @@ func (a *App) loadPreset(p presets.Preset) {
 	a.toast("Loaded "+p.Name, false)
 }
 
+func (a *App) loadChallenge(c BuiltinChallenge) {
+	loaded := false
+	for _, p := range presets.All() {
+		if p.ID == c.PresetID {
+			a.loadPreset(p)
+			loaded = true
+			break
+		}
+	}
+	if !loaded {
+		a.setModule(c.Module)
+	}
+	if a.sides[0] != nil {
+		a.sides[0].challenge.Start(c.Rule)
+	}
+	if a.sides[1] != nil {
+		a.sides[1].challenge.Clear()
+	}
+	a.playing = false
+	a.toast("Challenge: "+c.Name, false)
+}
+
 func presetLabel(p presets.Preset, sideIndex int) string {
 	if sideIndex == 1 && p.B != nil && p.B.Label != "" {
 		return p.B.Label
@@ -246,6 +268,9 @@ func (a *App) applySeed(seed int64) {
 		s.milestones.Reset()
 		s.bet = WinnerBet{}
 		s.matchup = matchupState{}
+		if s.challenge.Active {
+			s.challenge.Start(s.challenge.Rule)
+		}
 	}
 	a.seedText = strconv.FormatInt(seed, 10)
 	a.playing = false
@@ -307,6 +332,10 @@ func (a *App) buildScenario(name string) (storage.Scenario, error) {
 	if a.split {
 		vb := a.variantOf(a.sides[1])
 		sc.VariantB = &vb
+	}
+	if a.sides[0] != nil && a.sides[0].challenge.Active {
+		cp := a.sides[0].challenge.Rule
+		sc.Challenge = &cp
 	}
 	if err := sc.Validate(); err != nil {
 		return storage.Scenario{}, err
@@ -455,6 +484,9 @@ func (a *App) applyScenario(sc storage.Scenario) error {
 	a.inspectorOpen = false
 	a.seedText = strconv.FormatInt(sc.Seed, 10)
 	a.configName = sc.Name
+	if sc.Challenge != nil && a.sides[0] != nil {
+		a.sides[0].challenge.Start(*sc.Challenge)
+	}
 	a.paramRev++
 	return nil
 }

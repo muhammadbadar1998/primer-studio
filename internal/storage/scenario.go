@@ -19,6 +19,20 @@ type ScheduledChange struct {
 	Params engine.Params `json:"params"`
 }
 
+// ChallengeRule defines an editable playable objective and optional tool
+// budgets persisted with a scenario. Negative budgets mean unlimited.
+type ChallengeRule struct {
+	ID          string  `json:"id,omitempty"`
+	Name        string  `json:"name"`
+	GoalKind    string  `json:"goalKind"`
+	FactionKey  string  `json:"factionKey,omitempty"`
+	Threshold   float64 `json:"threshold"`
+	TargetDay   int     `json:"targetDay"`
+	FoodBudget  int     `json:"foodBudget"`
+	SpawnBudget int     `json:"spawnBudget"`
+	ZapBudget   int     `json:"zapBudget"`
+}
+
 // Variant is one side of an A/B scenario.
 type Variant struct {
 	Label    string            `json:"label"`
@@ -37,6 +51,7 @@ type Scenario struct {
 	Params        engine.Params     `json:"params"`
 	Schedule      []ScheduledChange `json:"schedule"`
 	VariantB      *Variant          `json:"variantB,omitempty"`
+	Challenge     *ChallengeRule    `json:"challenge,omitempty"`
 }
 
 func (s Scenario) side(side int) Variant {
@@ -65,6 +80,14 @@ func (s Scenario) Validate() error {
 	}
 	if s.TicksPerDay < 1 || s.TicksPerDay > 100000 {
 		return fmt.Errorf("ticksPerDay out of range")
+	}
+	if s.Challenge != nil {
+		if s.Challenge.TargetDay < 1 || s.Challenge.TargetDay > 10000 {
+			return fmt.Errorf("challenge targetDay out of range")
+		}
+		if s.Challenge.GoalKind == "" {
+			return fmt.Errorf("challenge goalKind is required")
+		}
 	}
 	for side := 0; side < 2; side++ {
 		if side == 1 && s.VariantB == nil {
