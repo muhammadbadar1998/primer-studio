@@ -122,7 +122,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 			rectContains(s.toolbarRect, posX, posY) || rectContains(s.matchupRect, posX, posY) ||
 			rectContains(s.betRect, posX, posY) || rectContains(s.challengeRect, posX, posY) ||
 			rectContains(a.inspectorRect, posX, posY) || rectContains(a.toyMenuRect, posX, posY) ||
-			rectContains(s.startBtnRect, posX, posY)
+			rectContains(s.startBtnRect, posX, posY) || rectContains(s.antCamRect, posX, posY)
 		inBoard := rectContains(board, posX, posY) && !lay.overUI(posX, posY) && !overStageCard && !overlaysOpen
 		if !overlaysOpen && inBoard {
 			if a.in.JustDown {
@@ -250,12 +250,22 @@ func (a *App) drawStages(dst *ebiten.Image) {
 		var factions []FactionSlice
 		var overlays []engine.Overlay
 		a.viewWorld(s, func(w *engine.World, m engine.Module, h *engine.History) {
+			drought := 0.0
+			if info.ID == engine.ModuleSociety {
+				drought = engine.Float(m.Params(), "drought_severity", 0)
+			}
+			s.trails.Sample(w)
+			s.weather.Update(engine.SimTick, drought)
 			if !board.Empty() {
 				stageDst := dst.SubImage(board).(*ebiten.Image)
 				a.board.Draw(stageDst, a.th, renderCam, w.Bounds, w.DayProgress(), info.ID, render.BoardStyle{
 					Diorama:  a.toy.Diorama,
 					ShowGrid: a.toy.ShowGrid,
+					Drought:  drought,
 				})
+				if a.toy.Diorama {
+					s.trails.Draw(stageDst, a.th, renderCam, w.Bounds)
+				}
 				s.zapFX.DrawScorches(stageDst, a.th, renderCam)
 				overlays = m.Overlays(w)
 				render.DrawOverlays(stageDst, a.th, a.tk.txt, renderCam, overlays)
@@ -274,6 +284,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 				}
 				if a.showFX {
 					a.effects.Draw(stageDst, a.th, renderCam, w)
+					s.weather.Draw(stageDst, a.th, board, drought)
 				}
 				s.particles.UpdateAndDraw(stageDst, a.th, renderCam, w, a.showFX)
 				s.zapFX.DrawBolts(stageDst, a.th, renderCam)
@@ -350,6 +361,7 @@ func (a *App) drawStages(dst *ebiten.Image) {
 		}
 
 		s.toolbarRect = a.drawToolToolbar(dst, stageRect, i)
+		s.antCamRect = a.drawAntCamCard(dst, stageRect, s.toolbarRect, s, info.ID)
 		s.startBtnRect = image.Rectangle{}
 		if a.toyMenuOpen && i == a.active {
 			a.toyMenuRect = a.drawToySettingsPopover(dst, stageRect, s.toolbarRect)

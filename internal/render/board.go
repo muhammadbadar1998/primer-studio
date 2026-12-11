@@ -14,19 +14,21 @@ import (
 type BoardStyle struct {
 	Diorama  bool
 	ShowGrid bool
+	Drought  float64
 }
 
 type boardCacheKey struct {
-	w, h      int
-	dark      bool
-	modID     engine.ModuleID
-	bounds    int
-	originX   int
-	originY   int
-	zoomMilli int
-	dayBucket int
-	diorama   bool
-	showGrid  bool
+	w, h          int
+	dark          bool
+	modID         engine.ModuleID
+	bounds        int
+	originX       int
+	originY       int
+	zoomMilli     int
+	dayBucket     int
+	droughtBucket int
+	diorama       bool
+	showGrid      bool
 }
 
 // Board draws the isometric arena slab, its shadow, and its surface details.
@@ -49,17 +51,18 @@ func makeBoardCacheKey(w, h int, th *Theme, cam Camera, bounds, dayProgress floa
 	dark := th != nil && th.Dark
 	p := clamp(dayProgress, 0, 1)
 	return boardCacheKey{
-		w:         w,
-		h:         h,
-		dark:      dark,
-		modID:     modID,
-		bounds:    int(math.Round(bounds)),
-		originX:   int(math.Round(cam.OriginX * 2)),
-		originY:   int(math.Round(cam.OriginY * 2)),
-		zoomMilli: int(math.Round(cam.Zoom * 1000)),
-		dayBucket: int(math.Round(p * 24)),
-		diorama:   style.Diorama,
-		showGrid:  style.ShowGrid,
+		w:             w,
+		h:             h,
+		dark:          dark,
+		modID:         modID,
+		bounds:        int(math.Round(bounds)),
+		originX:       int(math.Round(cam.OriginX * 2)),
+		originY:       int(math.Round(cam.OriginY * 2)),
+		zoomMilli:     int(math.Round(cam.Zoom * 1000)),
+		dayBucket:     int(math.Round(p * 24)),
+		droughtBucket: int(math.Round(clamp(style.Drought, 0, 1) * 10)),
+		diorama:       style.Diorama,
+		showGrid:      style.ShowGrid,
 	}
 }
 
@@ -157,6 +160,23 @@ func DioramaPalette(th *Theme, modID engine.ModuleID, base DayLight) (top, side,
 	return top, side, tuft, pebble
 }
 
+// ApplyDroughtTint parches meadow surface and grass tufts toward golden-ochre
+// when drought severity rises.
+func ApplyDroughtTint(th *Theme, top, tuft color.RGBA, drought float64) (color.RGBA, color.RGBA) {
+	d := clamp(drought, 0, 1)
+	if d <= 0.02 {
+		return top, tuft
+	}
+	dryTop := color.RGBA{0xDF, 0xC6, 0x8F, 0xFF}
+	dryTuft := color.RGBA{0xBA, 0x9B, 0x56, 0x78}
+	if th != nil && th.Dark {
+		dryTop = color.RGBA{0x74, 0x5D, 0x3D, 0xFF}
+		dryTuft = color.RGBA{0x9E, 0x80, 0x46, 0x78}
+	}
+	t := d * 0.65
+	return LerpColor(top, dryTop, t), LerpColor(tuft, dryTuft, d*0.75)
+}
+
 func dioramaCoord(k int, salt uint32, bounds float64) (float64, float64) {
 	span := bounds - 64
 	if span < 40 {
@@ -242,6 +262,9 @@ func (b *Board) drawUncached(dst *ebiten.Image, th *Theme, cam Camera, bounds, d
 	var tuftClr, pebbleClr color.RGBA
 	if style.Diorama {
 		boardTop, boardSide, tuftClr, pebbleClr = DioramaPalette(th, modID, dl)
+		if style.Drought > 0.05 {
+			boardTop, tuftClr = ApplyDroughtTint(th, boardTop, tuftClr, style.Drought)
+		}
 	}
 	x00, y00 := cam.WorldToScreen(0, 0)
 	x10, y10 := cam.WorldToScreen(bounds, 0)
