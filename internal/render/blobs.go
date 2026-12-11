@@ -76,12 +76,14 @@ type Arena struct {
 	hasHappyEyes bool
 	asympRing    []drawAgent
 
-	smooth      map[int]smoothPos
-	smoothFrame int
-	lastCam     Camera
-	lastTick    int
-	lastEventID int
-	lastDraw    time.Time
+	smooth        map[int]smoothPos
+	smoothFrame   int
+	lastCam       Camera
+	lastTick      int
+	lastEventID   int
+	lastDraw      time.Time
+	bobActive     bool
+	bobIdleFrames int
 
 	sepOrig    []screenPt
 	sepHead    [sepBuckets]int
@@ -246,6 +248,26 @@ func walkBob(tick, id int, vx, vy, radius float64) (lift, frac float64) {
 	frac = wave * amp
 	lift = radius * 0.10 * frac
 	return lift, frac
+}
+
+// Hold walk-bob across up to 4 idle frames so 0.5x and 0.25x playback do not flicker at 30Hz.
+const bobIdleGraceFrames = 4
+
+func (a *Arena) advanceBobActive(tickDelta int) bool {
+	if tickDelta >= 1 && tickDelta <= 2 {
+		a.bobActive = true
+		a.bobIdleFrames = 0
+		return true
+	}
+	if tickDelta == 0 && a.bobActive {
+		a.bobIdleFrames++
+		if a.bobIdleFrames <= bobIdleGraceFrames {
+			return true
+		}
+	}
+	a.bobActive = false
+	a.bobIdleFrames = 0
+	return false
 }
 
 func gazeVector(w *engine.World, a *engine.Agent) (gx, gy float64) {
@@ -684,7 +706,7 @@ func (a *Arena) DrawAgents(dst *ebiten.Image, th *Theme, txt *Text, cam Camera, 
 	}
 	sort.Slice(order, func(i, j int) bool { return order[i].a.ID < order[j].a.ID })
 	a.separateDrawAgents(order, cam.Zoom)
-	allowBob := tickDelta > 0 && tickDelta <= 2
+	allowBob := a.advanceBobActive(tickDelta)
 	modID := m.ID()
 	gazeAlpha := clamp(dt*12, 0.2, 1.0)
 	if alpha == 1 {

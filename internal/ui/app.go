@@ -109,6 +109,12 @@ const (
 	modalSummary
 )
 
+const (
+	defaultSpeed      = 0.5
+	starterPopulation = 16
+	starterFoodCount  = 48
+)
+
 // ToyConfig holds user-editable tabletop god-tool and screen-shake tuning.
 type ToyConfig struct {
 	ToolRadius     float64
@@ -247,7 +253,7 @@ func NewApp() *App {
 		txt:               render.NewText(fonts),
 		th:                render.DarkTheme(),
 		sfx:               audio.New(),
-		speed:             1,
+		speed:             defaultSpeed,
 		turboTargetDays:   100,
 		playing:           false,
 		toy:               defaultToyConfig(),
@@ -279,8 +285,8 @@ func NewApp() *App {
 	}
 	mod := mustModule(engine.ModuleNatural)
 	_ = mod.SetParams(engine.Params{
-		"starting_population": 36,
-		"food_count":          110,
+		"starting_population": starterPopulation,
+		"food_count":          starterFoodCount,
 	})
 	eng, err := engine.NewEngine(engine.Config{Seed: 42, TicksPerDay: 300, ModuleID: engine.ModuleNatural}, mod)
 	if err != nil {

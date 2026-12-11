@@ -13,9 +13,13 @@ import (
 )
 
 func TestNewAppStartsInCleanPlayMode(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	app := NewApp()
 	if app.playing {
 		t.Fatal("NewApp() should start paused")
+	}
+	if app.speed != 0.5 {
+		t.Fatalf("NewApp() speed = %g, want 0.5", app.speed)
 	}
 	if !app.sidebarCollapsed || app.labOpen {
 		t.Fatalf("NewApp() should start in clean Play mode (sidebarCollapsed=true, labOpen=false); got collapsed=%v labOpen=%v",
@@ -27,8 +31,15 @@ func TestNewAppStartsInCleanPlayMode(t *testing.T) {
 	if app.legendOpen {
 		t.Fatal("NewApp() should start with collapsed KEY legend so the stage is calm")
 	}
-	if pop := app.activeSide().eng.Population(); pop > 40 {
-		t.Fatalf("NewApp() starter population = %d, want calm starter <= 40", pop)
+	if pop := app.activeSide().eng.Population(); pop != 16 {
+		t.Fatalf("NewApp() starter population = %d, want 16", pop)
+	}
+	var foods int
+	app.activeSide().eng.View(func(w *engine.World, _ engine.Module) {
+		foods = len(w.Foods)
+	})
+	if foods != 48 {
+		t.Fatalf("NewApp() Day-0 food count = %d, want 48", foods)
 	}
 
 	app.setLabMode(true)
@@ -200,5 +211,31 @@ func TestApplyShareTokenLoadsScenario(t *testing.T) {
 	}
 	if got := engine.Enum(s.eng.Params(), "property_regime", ""); got != "private" {
 		t.Fatalf("loaded property_regime = %q, want private", got)
+	}
+}
+
+func TestStarterBoardHealthyAndUncrowdedOver30Days(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	app := NewApp()
+	eng := app.activeSide().eng
+	if got := eng.Config().Seed; got != 42 {
+		t.Fatalf("starter seed = %d, want 42", got)
+	}
+
+	minPop := eng.Population()
+	maxPop := minPop
+	for day := 0; day < 30; day++ {
+		eng.StepDay()
+		pop := eng.Population()
+		if pop < minPop {
+			minPop = pop
+		}
+		if pop > maxPop {
+			maxPop = pop
+		}
+	}
+	finalPop := eng.Population()
+	if minPop < 8 || finalPop < 10 || maxPop > 48 {
+		t.Fatalf("starter board 30-day population out of bounds: min=%d final=%d max=%d (want min>=8, final>=10, max<=48)", minPop, finalPop, maxPop)
 	}
 }

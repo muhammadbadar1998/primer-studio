@@ -148,7 +148,7 @@ func TestNewAppDefaults(t *testing.T) {
 	if cfg.Seed != 42 || cfg.TicksPerDay != 300 {
 		t.Fatalf("initial config = seed %d, ticks %d", cfg.Seed, cfg.TicksPerDay)
 	}
-	if a.seedText != "42" || a.playing || a.speed != 1 || a.analyticsOpen || a.analyticsTab != tabPopulation {
+	if a.seedText != "42" || a.playing || a.speed != 0.5 || a.analyticsOpen || a.analyticsTab != tabPopulation {
 		t.Fatalf("unexpected initial UI state: seed=%q playing=%v speed=%g analytics=%v tab=%q", a.seedText, a.playing, a.speed, a.analyticsOpen, a.analyticsTab)
 	}
 	if w, h := a.Layout(500, 400); w != 760 || h != 520 {
@@ -643,5 +643,47 @@ func TestStartsPausedAndToySettingsEditable(t *testing.T) {
 	app.handleShortcuts(Input{JustKeys: map[ebiten.Key]bool{ebiten.Key5: true}})
 	if app.tool != engine.ToolHerd {
 		t.Fatalf("Key5 did not select ToolHerd, got %v", app.tool)
+	}
+}
+
+func TestDefaultSpeedAcrossScenarioLoads(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	a := NewApp()
+	if a.speed != 0.5 {
+		t.Fatalf("NewApp() speed = %g, want 0.5", a.speed)
+	}
+
+	all := presets.All()
+	if len(all) == 0 {
+		t.Fatal("presets.All() returned empty slice")
+	}
+	a.speed = 5
+	a.loadPreset(all[0])
+	if a.speed != 0.5 {
+		t.Fatalf("after loadPreset speed = %g, want 0.5", a.speed)
+	}
+
+	a.speed = 20
+	tok, err := storage.EncodeShareToken(engine.ModuleNatural, 77, engine.Params{"food_count": 60}, modules.NewNatural().DefaultParams())
+	if err != nil {
+		t.Fatalf("EncodeShareToken: %v", err)
+	}
+	if !a.applyShareToken("#s=" + tok) {
+		t.Fatal("applyShareToken returned false")
+	}
+	if a.speed != 0.5 {
+		t.Fatalf("after applyShareToken speed = %g, want 0.5", a.speed)
+	}
+
+	a.speed = 2
+	sc, err := a.buildScenario("default-speed-check")
+	if err != nil {
+		t.Fatalf("buildScenario: %v", err)
+	}
+	if err := a.applyScenario(sc); err != nil {
+		t.Fatalf("applyScenario: %v", err)
+	}
+	if a.speed != 0.5 {
+		t.Fatalf("after applyScenario speed = %g, want 0.5", a.speed)
 	}
 }
