@@ -232,3 +232,183 @@ func (m *Society) SpawnEntity(w *engine.World, x, y float64, variant int) (int, 
 func (m *Society) ZapAgent(w *engine.World, agentID int) (bool, string) {
 	return defaultZap(w, agentID)
 }
+
+func inRadius(ax, ay, x, y, r2 float64) bool {
+	dx := ax - x
+	dy := ay - y
+	return dx*dx+dy*dy <= r2
+}
+
+func (m *Natural) ApplySpecial(w *engine.World, x, y, radius float64) (int, string) {
+	r2 := radius * radius
+	affected := 0
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		if !a.Alive || !inRadius(a.X, a.Y, x, y, r2) {
+			continue
+		}
+		a.Speed = clamp(a.Speed+w.RNG.Range(-0.25, 0.40), 0.4, 2.5)
+		a.Size = clamp(a.Size+w.RNG.Range(-0.20, 0.25), 0.5, 2.0)
+		a.Sense = clamp(a.Sense+w.RNG.Range(-15, 25), 20, 200)
+		a.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogMutated, Other: int32(a.ID)})
+		w.AddEvent(engine.EventMutated, a.X, a.Y, 0, a.ID)
+		affected++
+	}
+	return affected, "Mutagen"
+}
+
+func (m *Sandbox) ApplySpecial(w *engine.World, x, y, radius float64) (int, string) {
+	r2 := radius * radius
+	affected := 0
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		if !a.Alive || !inRadius(a.X, a.Y, x, y, r2) {
+			continue
+		}
+		a.Speed = clamp(a.Speed+w.RNG.Range(-0.25, 0.40), 0.4, 2.5)
+		a.Size = clamp(a.Size+w.RNG.Range(-0.20, 0.25), 0.5, 2.0)
+		a.Sense = clamp(a.Sense+w.RNG.Range(-15, 25), 20, 200)
+		a.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogMutated, Other: int32(a.ID)})
+		w.AddEvent(engine.EventMutated, a.X, a.Y, 0, a.ID)
+		affected++
+	}
+	return affected, "Mutagen"
+}
+
+func (m *HawkDove) ApplySpecial(w *engine.World, x, y, radius float64) (int, string) {
+	r2 := radius * radius
+	affected := 0
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		if !a.Alive || a.Strategy == 1 || !inRadius(a.X, a.Y, x, y, r2) {
+			continue
+		}
+		a.Strategy = 1
+		w.AddEvent(engine.EventReproduced, a.X, a.Y, 0, a.ID)
+		affected++
+	}
+	return affected, "Peacemaker"
+}
+
+func (m *PD) ApplySpecial(w *engine.World, x, y, radius float64) (int, string) {
+	r2 := radius * radius
+	affected := 0
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		if !a.Alive || a.Strategy != StrategyAD || !inRadius(a.X, a.Y, x, y, r2) {
+			continue
+		}
+		a.Strategy = StrategyTFT
+		a.Grudge = false
+		w.AddEvent(engine.EventReproduced, a.X, a.Y, 0, a.ID)
+		affected++
+	}
+	return affected, "Reciprocity"
+}
+
+func (m *Altruism) ApplySpecial(w *engine.World, x, y, radius float64) (int, string) {
+	r2 := radius * radius
+	affected := 0
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		if !a.Alive || a.Kind != 0 || a.AltruismGene == 1 || !inRadius(a.X, a.Y, x, y, r2) {
+			continue
+		}
+		a.AltruismGene = 1
+		a.TagGene = 1
+		w.AddEvent(engine.EventWarned, a.X, a.Y, 0, a.ID)
+		affected++
+	}
+	return affected, "Altruism"
+}
+
+func (m *RPS) ApplySpecial(w *engine.World, x, y, radius float64) (int, string) {
+	r2 := radius * radius
+	affected := 0
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		if !a.Alive || !inRadius(a.X, a.Y, x, y, r2) {
+			continue
+		}
+		a.Morph = (a.Morph + 1) % 3
+		w.AddEvent(engine.EventMutated, a.X, a.Y, 0, a.ID)
+		affected++
+	}
+	return affected, "Morph Shift"
+}
+
+func (m *Market) ApplySpecial(w *engine.World, x, y, radius float64) (int, string) {
+	r2 := radius * radius
+	affected := 0
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		if !a.Alive || !inRadius(a.X, a.Y, x, y, r2) {
+			continue
+		}
+		if a.Kind == 0 {
+			a.WTP += 6
+			a.Bid += 4
+		} else {
+			a.MC = math.Max(2, a.MC-4)
+			a.Ask = math.Max(2, a.Ask-3)
+		}
+		a.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogTrade, Other: int32(a.ID), Value: 4})
+		w.AddRichEvent(engine.Event{Kind: engine.EventTrade, Outcome: engine.OutcomeTradeDeal, X: a.X, Y: a.Y, TargetID: a.ID, Value: 4, Role: engine.RoleYellow})
+		affected++
+	}
+	return affected, "Stimulus"
+}
+
+func (m *Epidemic) ApplySpecial(w *engine.World, x, y, radius float64) (int, string) {
+	r2 := radius * radius
+	affected := 0
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		if !a.Alive || (a.InfectionState != StateS && a.InfectionState != StateE) || !inRadius(a.X, a.Y, x, y, r2) {
+			continue
+		}
+		a.InfectionState = StateR
+		a.Incubating = false
+		a.Symptomatic = false
+		a.RecoveredTick = w.Tick
+		a.PushLog(engine.LogEntry{Tick: int32(w.Tick), Kind: engine.LogRecovered, Other: int32(a.ID)})
+		w.AddEvent(engine.EventRecovered, a.X, a.Y, 0, a.ID)
+		affected++
+	}
+	return affected, "Vaccinated"
+}
+
+func (m *Society) ApplySpecial(w *engine.World, x, y, radius float64) (int, string) {
+	capK := max(1, engine.Int(m.params, "carrying_capacity", 90))
+	const goldenAngle = 2.399963229728653
+	spawned := 0
+	for i := 0; i < 6; i++ {
+		if len(w.Foods) >= capK+12 {
+			break
+		}
+		r := radius * 0.72 * math.Sqrt(float64(i+1)/6.0)
+		ang := float64(i) * goldenAngle
+		fx := clamp(x+math.Cos(ang)*r, 24, w.Bounds-24)
+		fy := clamp(y+math.Sin(ang)*r, 24, w.Bounds-24)
+		bestPlot := 0
+		bestD2 := math.Inf(1)
+		for pIdx, c := range m.plotCenters {
+			if d2 := dist2(fx, fy, c[0], c[1]); d2 < bestD2 {
+				bestD2 = d2
+				bestPlot = pIdx
+			}
+		}
+		w.AddFood(engine.FoodItem{X: fx, Y: fy, Amount: 1, Kind: engine.FoodPellet, Group: bestPlot})
+		w.AddEvent(engine.EventFood, fx, fy, 1, 0)
+		spawned++
+	}
+	r2 := radius * radius
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		if a.Alive && a.Kind == SocietyBuilder && inRadius(a.X, a.Y, x, y, r2) {
+			a.Surplus = math.Min(16, a.Surplus+1.5)
+			spawned++
+		}
+	}
+	return spawned, "Rain Blessing"
+}

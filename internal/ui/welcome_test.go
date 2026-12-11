@@ -122,3 +122,42 @@ func TestBuildAgentBioAllKeyModules(t *testing.T) {
 		t.Fatalf("unexpected Natural bio: %+v", bioNat)
 	}
 }
+
+func TestSpecialToolMetaAllModules(t *testing.T) {
+	for _, info := range modules.AllInfos() {
+		lbl, tip := SpecialToolMeta(info.ID)
+		if !strings.HasPrefix(lbl, "6 ") || tip == "" {
+			t.Fatalf("SpecialToolMeta(%s) = (%q, %q), want '6 ...' and non-empty tip", info.ID, lbl, tip)
+		}
+	}
+	if lbl, _ := SpecialToolMeta(engine.ModuleSociety); lbl != "6 Rain" {
+		t.Fatalf("Society special label = %q, want 6 Rain", lbl)
+	}
+	if lbl, _ := SpecialToolMeta(engine.ModuleEpidemic); lbl != "6 Vaccine" {
+		t.Fatalf("Epidemic special label = %q, want 6 Vaccine", lbl)
+	}
+}
+
+func TestRewindDaysBranchesCleanly(t *testing.T) {
+	app := NewApp()
+	app.loadChallenge(BuiltinChallenges()[0])
+	for i := 0; i < 4; i++ {
+		app.activeSide().eng.StepDay()
+	}
+	if got := app.activeSide().eng.Day(); got != 4 {
+		t.Fatalf("setup day = %d, want 4", got)
+	}
+	app.playing = true
+	if !app.rewindDays(2) {
+		t.Fatal("rewindDays(2) returned false from Day 4")
+	}
+	if got := app.activeSide().eng.Day(); got > 2 {
+		t.Fatalf("rewound day = %d, want <= 2", got)
+	}
+	if app.playing {
+		t.Fatal("rewindDays should pause playback for intervention")
+	}
+	if !app.activeSide().challenge.Active {
+		t.Fatal("rewindDays should preserve active challenge rules")
+	}
+}

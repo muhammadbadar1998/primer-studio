@@ -26,6 +26,13 @@ func (w *WeatherFX) Reset() {
 	w.path.Reset()
 }
 
+// TriggerRain immediately starts a visible rain shower across the board.
+func (w *WeatherFX) TriggerRain(seconds float64) {
+	if seconds > w.rainTimer {
+		w.rainTimer = seconds
+	}
+}
+
 // Update advances weather animation and triggers rain when severe drought breaks.
 func (w *WeatherFX) Update(dt, drought float64) {
 	if dt <= 0 {

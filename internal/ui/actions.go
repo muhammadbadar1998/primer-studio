@@ -321,6 +321,65 @@ func (a *App) branchAt(day int) {
 	a.toast(fmt.Sprintf("Branched from day %d; future history discarded", day), false)
 }
 
+// rewindDays branches the active simulation back by days using the nearest
+// available snapshot while preserving scenario metadata and active challenge rules.
+func (a *App) rewindDays(days int) bool {
+	if days < 1 {
+		days = 1
+	}
+	s := a.activeSide()
+	if s == nil || s.eng == nil {
+		return false
+	}
+	a.cancelTurbo()
+	currentDay := s.eng.Day()
+	if currentDay <= 0 {
+		a.toast("Already at Day 0", false)
+		return false
+	}
+	target := currentDay - days
+	if target < 0 {
+		target = 0
+	}
+	var snapDays []int
+	s.eng.ViewHistory(func(h *engine.History) {
+		snapDays = h.SnapshotDays()
+	})
+	if len(snapDays) == 0 {
+		a.toast("No earlier snapshot available to rewind", true)
+		return false
+	}
+	bestDay := snapDays[0]
+	for _, d := range snapDays {
+		if d <= target {
+			bestDay = d
+		}
+	}
+	wasPreset := s.presetID
+	wasChallenge := s.challenge
+	next, err := s.eng.BranchAt(bestDay)
+	if err != nil {
+		a.toast(err.Error(), true)
+		return false
+	}
+	a.replaceSide(a.active, next, s.label)
+	ns := a.activeSide()
+	ns.presetID = wasPreset
+	if wasChallenge.Active {
+		ns.challenge.Start(wasChallenge.Rule)
+	}
+	ns.scrubbed = -1
+	ns.trails.Reset()
+	ns.weather.Reset()
+	ns.milestones.Reset()
+	a.playing = false
+	a.welcomeDismissed = true
+	a.modal = modalNone
+	a.paramRev++
+	a.toast(fmt.Sprintf("Rewound to Day %d — intervene and press Space!", bestDay), false)
+	return true
+}
+
 func (a *App) variantOf(s *side) storage.Variant {
 	cfg := s.eng.Config()
 	v := storage.Variant{Label: s.label, Module: cfg.ModuleID, Params: s.eng.Params()}

@@ -11,6 +11,7 @@ const (
 	ToolSpawn
 	ToolZap
 	ToolHerd
+	ToolSpecial
 )
 
 func (t GodTool) String() string {
@@ -23,6 +24,8 @@ func (t GodTool) String() string {
 		return "Zap"
 	case ToolHerd:
 		return "Herd"
+	case ToolSpecial:
+		return "Special"
 	default:
 		return "Inspect"
 	}
@@ -33,6 +36,12 @@ func (t GodTool) String() string {
 type GodToolHandler interface {
 	SpawnEntity(w *World, x, y float64, variant int) (agentID int, label string)
 	ZapAgent(w *World, agentID int) (ok bool, label string)
+}
+
+// SpecialToolHandler is an optional module capability for a contextual power
+// tailored to each world (e.g. Rain Blessing, Mutagen, Vaccine Pulse, Coin Stimulus).
+type SpecialToolHandler interface {
+	ApplySpecial(w *World, x, y, radius float64) (affected int, label string)
 }
 
 func clampCoord(v, margin, bounds float64) float64 {
@@ -368,4 +377,32 @@ func (e *Engine) zapAgentLocked(agentID int) (label string, ok bool) {
 		w.RebuildGrids()
 	}
 	return label, ok
+}
+
+// ApplySpecialAt triggers the active module's signature power centered at (x, y)
+// within radius under the engine write lock.
+func (e *Engine) ApplySpecialAt(x, y, radius float64) (affected int, label string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	w := e.world
+	if w == nil {
+		return 0, ""
+	}
+	h, ok := e.module.(SpecialToolHandler)
+	if !ok {
+		return 0, ""
+	}
+	sx := clampCoord(x, 16, w.Bounds)
+	sy := clampCoord(y, 16, w.Bounds)
+	if radius < 12 {
+		radius = 12
+	}
+	if radius > 160 {
+		radius = 160
+	}
+	affected, label = h.ApplySpecial(w, sx, sy, radius)
+	if affected > 0 {
+		w.RebuildGrids()
+	}
+	return affected, label
 }
