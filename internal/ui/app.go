@@ -46,10 +46,16 @@ type side struct {
 	bet        WinnerBet
 	challenge  ChallengeState
 
-	telCache []engine.Telemetry
-	telKey   telemetryCacheKey
-	telValid bool
-	beat     dayBeat
+	telCache  []engine.Telemetry
+	telKey    telemetryCacheKey
+	telValid  bool
+	day0Tel   engine.Telemetry
+	day0Tick  int
+	day0Pop   int
+	day0Foods int
+	day0Rev   uint64
+	day0Valid bool
+	beat      dayBeat
 
 	presetID           string
 	spotlight          bool
@@ -821,6 +827,7 @@ func (a *App) resetActive() {
 	a.cancelTurbo()
 	s := a.activeSide()
 	s.eng.Reset()
+	s.day0Valid = false
 	s.selectedID = 0
 	s.scrubbed = -1
 	s.spotlight = false

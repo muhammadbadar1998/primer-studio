@@ -2,6 +2,7 @@ package render
 
 import (
 	"image/color"
+	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
@@ -15,12 +16,51 @@ type BoardStyle struct {
 	ShowGrid bool
 }
 
+type boardCacheKey struct {
+	w, h      int
+	dark      bool
+	modID     engine.ModuleID
+	bounds    int
+	originX   int
+	originY   int
+	zoomMilli int
+	dayBucket int
+	diorama   bool
+	showGrid  bool
+}
+
 // Board draws the isometric arena slab, its shadow, and its surface details.
 type Board struct {
 	path       vector.Path
 	gridPath   vector.Path
 	tuftPath   vector.Path
 	pebblePath vector.Path
+
+	cache      *ebiten.Image
+	cacheKey   boardCacheKey
+	cacheValid bool
+	blitOp     ebiten.DrawImageOptions
+}
+
+func makeBoardCacheKey(w, h int, th *Theme, cam Camera, bounds, dayProgress float64, modID engine.ModuleID, style BoardStyle) boardCacheKey {
+	if bounds <= 0 {
+		bounds = 800
+	}
+	dark := th != nil && th.Dark
+	p := clamp(dayProgress, 0, 1)
+	return boardCacheKey{
+		w:         w,
+		h:         h,
+		dark:      dark,
+		modID:     modID,
+		bounds:    int(math.Round(bounds)),
+		originX:   int(math.Round(cam.OriginX * 2)),
+		originY:   int(math.Round(cam.OriginY * 2)),
+		zoomMilli: int(math.Round(cam.Zoom * 1000)),
+		dayBucket: int(math.Round(p * 24)),
+		diorama:   style.Diorama,
+		showGrid:  style.ShowGrid,
+	}
 }
 
 func boardSlabMetrics(zoom float64) (thickness, shadowDrop float64) {
@@ -161,6 +201,38 @@ func (b *Board) drawDioramaDetails(dst *ebiten.Image, cam Camera, bounds float64
 }
 
 func (b *Board) Draw(dst *ebiten.Image, th *Theme, cam Camera, bounds, dayProgress float64, modID engine.ModuleID, style BoardStyle) {
+	if bounds <= 0 {
+		bounds = 800
+	}
+	rect := dst.Bounds()
+	w, h := rect.Dx(), rect.Dy()
+	if w <= 0 || h <= 0 {
+		return
+	}
+	key := makeBoardCacheKey(w, h, th, cam, bounds, dayProgress, modID, style)
+	if !b.cacheValid || b.cache == nil || b.cacheKey != key {
+		if b.cache == nil || b.cache.Bounds().Dx() != w || b.cache.Bounds().Dy() != h {
+			if b.cache != nil {
+				b.cache.Deallocate()
+			}
+			b.cache = ebiten.NewImage(w, h)
+		} else {
+			b.cache.Clear()
+		}
+		localCam := cam
+		localCam.OriginX -= float64(rect.Min.X)
+		localCam.OriginY -= float64(rect.Min.Y)
+		b.drawUncached(b.cache, th, localCam, bounds, float64(key.dayBucket)/24.0, modID, style)
+		b.cacheKey = key
+		b.cacheValid = true
+	}
+	b.blitOp.GeoM.Reset()
+	b.blitOp.ColorScale.Reset()
+	b.blitOp.GeoM.Translate(float64(rect.Min.X), float64(rect.Min.Y))
+	dst.DrawImage(b.cache, &b.blitOp)
+}
+
+func (b *Board) drawUncached(dst *ebiten.Image, th *Theme, cam Camera, bounds, dayProgress float64, modID engine.ModuleID, style BoardStyle) {
 	if bounds <= 0 {
 		bounds = 800
 	}

@@ -303,11 +303,21 @@ func (a *App) drawStages(dst *ebiten.Image) {
 				if tel, ok := h.LatestTelemetry(); ok {
 					stats.metrics = tel.Metrics
 					stats.groups = tel.Groups
+					s.day0Valid = false
 				}
 				if len(stats.metrics) == 0 {
-					tel := m.Telemetry(w)
-					stats.metrics = tel.Metrics
-					stats.groups = tel.Groups
+					popNow := w.AliveCount()
+					foodNow := len(w.Foods)
+					if !s.day0Valid || s.day0Tick != w.Tick || s.day0Pop != popNow || s.day0Foods != foodNow || s.day0Rev != a.paramRev {
+						s.day0Tel = m.Telemetry(w)
+						s.day0Tick = w.Tick
+						s.day0Pop = popNow
+						s.day0Foods = foodNow
+						s.day0Rev = a.paramRev
+						s.day0Valid = true
+					}
+					stats.metrics = s.day0Tel.Metrics
+					stats.groups = s.day0Tel.Groups
 				}
 			}
 

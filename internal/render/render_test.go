@@ -3,8 +3,10 @@ package render
 import (
 	"image"
 	"math"
+	"strings"
 	"testing"
 
+	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/muhammadbadar1998/primer-studio/internal/assets"
 	"github.com/muhammadbadar1998/primer-studio/internal/engine"
 )
@@ -695,5 +697,90 @@ func TestDioramaPaletteBiomeAndContrast(t *testing.T) {
 	}
 	if math.Abs(boardL-charL) < 15 {
 		t.Fatalf("dark diorama tabletop lacks contrast vs charcoal predator: boardL=%.1f charL=%.1f", boardL, charL)
+	}
+}
+
+func TestBoardCacheKeyQuantizationAndInvalidation(t *testing.T) {
+	light := LightTheme()
+	dark := DarkTheme()
+	cam := Camera{OriginX: 500, OriginY: 200, Zoom: 0.75}
+	style := BoardStyle{Diorama: true, ShowGrid: false}
+
+	k0 := makeBoardCacheKey(900, 600, light, cam, 800, 0.50, engine.ModuleSociety, style)
+	// Sub-bucket dayProgress change should still hit the same key.
+	kSame := makeBoardCacheKey(900, 600, light, cam, 800, 0.501, engine.ModuleSociety, style)
+	if k0 != kSame {
+		t.Fatalf("expected tiny dayProgress jitter to reuse board cache key: %+v vs %+v", k0, kSame)
+	}
+
+	checks := []struct {
+		name string
+		key  boardCacheKey
+	}{
+		{"size", makeBoardCacheKey(920, 600, light, cam, 800, 0.50, engine.ModuleSociety, style)},
+		{"theme", makeBoardCacheKey(900, 600, dark, cam, 800, 0.50, engine.ModuleSociety, style)},
+		{"module", makeBoardCacheKey(900, 600, light, cam, 800, 0.50, engine.ModuleMarket, style)},
+		{"zoom", makeBoardCacheKey(900, 600, light, Camera{OriginX: 500, OriginY: 200, Zoom: 0.80}, 800, 0.50, engine.ModuleSociety, style)},
+		{"pan", makeBoardCacheKey(900, 600, light, Camera{OriginX: 505, OriginY: 200, Zoom: 0.75}, 800, 0.50, engine.ModuleSociety, style)},
+		{"diorama", makeBoardCacheKey(900, 600, light, cam, 800, 0.50, engine.ModuleSociety, BoardStyle{Diorama: false, ShowGrid: false})},
+		{"grid", makeBoardCacheKey(900, 600, light, cam, 800, 0.50, engine.ModuleSociety, BoardStyle{Diorama: true, ShowGrid: true})},
+		{"dayBucket", makeBoardCacheKey(900, 600, light, cam, 800, 0.90, engine.ModuleSociety, style)},
+	}
+	for _, tc := range checks {
+		if tc.key == k0 {
+			t.Fatalf("changing %s failed to invalidate board cache key", tc.name)
+		}
+	}
+}
+
+func TestNineSliceRoundRectVertices(t *testing.T) {
+	var verts [16]ebiten.Vertex
+	clr := WithAlpha(LightTheme().Accent, 0x80)
+	if !buildNineSliceVertices(10, 20, 120, 40, 8, clr, &verts) {
+		t.Fatal("buildNineSliceVertices returned false for valid rect")
+	}
+	for i, v := range verts {
+		if v.DstX < 10 || v.DstX > 130 || v.DstY < 20 || v.DstY > 60 {
+			t.Fatalf("vertex[%d] out of rect bounds: (%v, %v)", i, v.DstX, v.DstY)
+		}
+		if math.Abs(float64(v.ColorA)-float64(clr.A)/255.0) > 1e-4 {
+			t.Fatalf("vertex[%d] alpha = %v, want %.4f", i, v.ColorA, float64(clr.A)/255.0)
+		}
+	}
+	// Large radius clamps cleanly to min(w/2, h/2).
+	if !buildNineSliceVertices(0, 0, 20, 12, 50, clr, &verts) {
+		t.Fatal("clamped radius rect returned false")
+	}
+	if verts[5].DstX != 6 || verts[6].DstX != 14 {
+		t.Fatalf("corner radius not clamped to h/2=6: inner Xs = (%v, %v)", verts[5].DstX, verts[6].DstX)
+	}
+	if buildNineSliceVertices(0, 0, 0, 10, 4, clr, &verts) {
+		t.Fatal("empty rect should return false")
+	}
+}
+
+func TestTextMeasureAndTruncateCache(t *testing.T) {
+	fonts, err := assets.Load()
+	if err != nil {
+		t.Fatalf("assets.Load: %v", err)
+	}
+	txt := NewText(fonts)
+	w1, h1 := txt.Measure("Society & Commons", 12, true, false)
+	w2, h2 := txt.Measure("Society & Commons", 12, true, false)
+	if w1 <= 0 || w1 != w2 || h1 != h2 {
+		t.Fatalf("cached Measure mismatch: (%v,%v) vs (%v,%v)", w1, h1, w2, h2)
+	}
+	if len(txt.measureCache) != 1 {
+		t.Fatalf("measureCache len = %d, want 1", len(txt.measureCache))
+	}
+
+	s := "Survive the Drought with Limited Budgets"
+	t1 := txt.Truncate(s, 72, 11, true, false)
+	t2 := txt.Truncate(s, 72, 11, true, false)
+	if t1 != t2 || !strings.HasSuffix(t1, "…") {
+		t.Fatalf("Truncate cache mismatch or missing ellipsis: %q vs %q", t1, t2)
+	}
+	if tw, _ := txt.Measure(t1, 11, true, false); tw > 72.01 {
+		t.Fatalf("truncated string width %.2f exceeds max 72", tw)
 	}
 }
